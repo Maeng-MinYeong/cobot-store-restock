@@ -1,0 +1,8 @@
+# 보정 기준 기록
+# kind: case (케이스 손잡이 마커, 상품 ID) | slot (칸 바닥 마커, 빈칸일 때)
+string place
+string kind
+int32 marker_id
+---
+bool success
+string message

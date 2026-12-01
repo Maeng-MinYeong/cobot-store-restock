@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="26.0.0">
+  <diagram name="System Architecture">
+    <mxGraphModel dx="1400" dy="1040" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1300" pageHeight="1040" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="Convenience Store Shelf-Tidying Robot · System Architecture" style="text;html=1;fontSize=20;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="0" width="700" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- cameras -->
+        <mxCell id="cam0" value="&lt;b&gt;Fixed camera (cam0)&lt;/b&gt;&lt;br&gt;Views whole shelf front + drop zone" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="40" y="130" width="200" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="cam1" value="&lt;b&gt;Wrist camera (cam1)&lt;/b&gt;&lt;br&gt;On gripper, views product front markers" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="40" y="310" width="200" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- main PC -->
+        <mxCell id="pc" value="Main PC (wired 192.168.137.x · robot network)" style="swimlane;startSize=30;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="320" y="40" width="900" height="500" as="geometry" />
+        </mxCell>
+
+        <!-- process 1 -->
+        <mxCell id="proc1" value="Process 1 · robot_ui.py (PyQt app, modules + threads)" style="swimlane;startSize=30;html=1;fillColor=#f5f9ff;strokeColor=#6c8ebf;dashed=1;fontStyle=1;" vertex="1" parent="pc">
+          <mxGeometry x="20" y="40" width="600" height="440" as="geometry" />
+        </mxCell>
+        <mxCell id="shelf" value="&lt;b&gt;Shelf Monitor&lt;/b&gt;&lt;br&gt;&lt;i&gt;shelf_vision.py&lt;/i&gt;&lt;br&gt;ArUco detection → slot state&lt;br&gt;empty / OK / wrong item / in zone" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="proc1">
+          <mxGeometry x="20" y="50" width="220" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="planner" value="&lt;b&gt;Task Planner&lt;/b&gt;&lt;br&gt;&lt;i&gt;planner.py&lt;/i&gt;&lt;br&gt;1) Return: wrong slot / zone → home&lt;br&gt;2) Restock: tray → empty slot" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="proc1">
+          <mxGeometry x="320" y="50" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="wrist" value="&lt;b&gt;Wrist Vision&lt;/b&gt;&lt;br&gt;&lt;i&gt;wrist_vision.py&lt;/i&gt;&lt;br&gt;Marker pose (calibrated)&lt;br&gt;→ correction dx, dy, dz (mm)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="proc1">
+          <mxGeometry x="20" y="230" width="220" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="ui" value="&lt;b&gt;Main UI (PyQt)&lt;/b&gt;&lt;br&gt;Quiz 1-5 tabs + Shelf Tidy tab&lt;br&gt;Manual run / Auto mode&lt;br&gt;Orchestrates one tidy cycle" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=2;" vertex="1" parent="proc1">
+          <mxGeometry x="320" y="210" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="link" value="&lt;b&gt;RobotLink&lt;/b&gt; · TCP server :20000" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="proc1">
+          <mxGeometry x="320" y="370" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- process 2 -->
+        <mxCell id="proc2" value="Process 2 · modbus_server.py" style="swimlane;startSize=30;html=1;fillColor=#f5f9ff;strokeColor=#6c8ebf;dashed=1;fontStyle=1;" vertex="1" parent="pc">
+          <mxGeometry x="640" y="40" width="240" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="modbus" value="&lt;b&gt;Modbus TCP Server&lt;/b&gt; :5020&lt;br&gt;Addr 1-2 quiz counts / 3 tidy count&lt;br&gt;4-9 slot states / 10-19 measurements" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="proc2">
+          <mxGeometry x="10" y="40" width="220" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="csv" value="measurement.csv&lt;br&gt;shelf_log.csv" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="pc">
+          <mxGeometry x="680" y="360" width="180" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- robot -->
+        <mxCell id="robot" value="Doosan robot controller (192.168.137.100)" style="swimlane;startSize=30;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="320" y="620" width="900" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="drl" value="&lt;b&gt;Task Executor&lt;/b&gt;&lt;br&gt;&lt;i&gt;main.drl&lt;/i&gt; · command loop, executes MOVE&lt;br&gt;Taught approach poses: S1-S6 / TRAY / ZONE&lt;br&gt;Correct → approach from front → grip → place" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="robot">
+          <mxGeometry x="300" y="50" width="300" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="proto" value="&lt;b&gt;Messages (TCP 20000)&lt;/b&gt;&lt;br&gt;PC → robot: start1 · start2 · end · MOVE,src,dst · OFFSET,dx,dy,dz · ABORT&lt;br&gt;Robot → PC: AT,src · POS,... · status · done · error,reason" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacingLeft=8;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" vertex="1" parent="robot">
+          <mxGeometry x="640" y="50" width="240" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- site -->
+        <mxCell id="site" value="Work site" style="swimlane;startSize=30;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="620" width="200" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="rack" value="&lt;b&gt;Shelf&lt;/b&gt; 2-3 levels × 2 slots&lt;br&gt;Back wall: slot markers 100-105" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;" vertex="1" parent="site">
+          <mxGeometry x="20" y="40" width="160" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="tray" value="&lt;b&gt;Stock tray&lt;/b&gt;&lt;br&gt;Open front, items stand upright" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;" vertex="1" parent="site">
+          <mxGeometry x="20" y="130" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="zone" value="&lt;b&gt;Drop zone&lt;/b&gt;&lt;br&gt;Items left by customers" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;" vertex="1" parent="site">
+          <mxGeometry x="20" y="210" width="160" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- edges: solid = between processes / devices, dashed = inside process 1 -->
+        <mxCell id="e1" value="USB video" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="cam0" target="shelf">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="USB video" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="cam1" target="wrist">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="slot states" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="shelf" target="planner">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="task list" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="planner" target="ui">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="correction" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="wrist" target="ui">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;startArrow=classic;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="ui" target="link">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="Modbus TCP&lt;br&gt;write · poll 1 s" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;startArrow=classic;exitX=1;exitY=0.25;entryX=0.5;entryY=1;" edge="1" parent="1" source="ui" target="modbus">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="file write" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=1;exitY=0.75;entryX=0;entryY=0.5;" edge="1" parent="1" source="ui" target="csv">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="commands" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0.3;exitY=1;entryX=0.3;entryY=0;" edge="1" parent="1" source="link" target="drl">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="732" y="570" />
+              <mxPoint x="710" y="570" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e9" value="replies · pose&lt;br&gt;(robot connects)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0.7;exitY=0;entryX=0.7;entryY=1;" edge="1" parent="1" source="drl" target="link">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="830" y="590" />
+              <mxPoint x="828" y="590" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e10" value="Front grip · place" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0;exitY=0.5;entryX=1;entryY=0.25;" edge="1" parent="1" source="drl" target="site">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- legend -->
+        <mxCell id="legend" value="Legend" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#666666;verticalAlign=top;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="960" y="830" width="260" height="174" as="geometry" />
+        </mxCell>
+        <mxCell id="leg1" value="" style="rounded=0;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="30" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="leg1t" value="Camera (hardware)" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="28" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg2" value="" style="rounded=0;html=1;fillColor=#f5f9ff;strokeColor=#6c8ebf;dashed=1;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="54" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="leg2t" value="OS process on Main PC" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="52" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg3" value="" style="rounded=0;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="78" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="leg3t" value="Log files" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="76" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg4" value="" style="rounded=0;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="102" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="leg4t" value="Robot" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="100" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg5" value="" style="line;html=1;strokeWidth=2;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="126" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="leg5t" value="Between processes / devices" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="124" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="leg6" value="" style="line;html=1;dashed=1;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="150" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="leg6t" value="In-process call / file I/O" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="148" width="200" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

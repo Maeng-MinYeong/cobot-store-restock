@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="760" viewBox="0 0 1080 760" font-family="Malgun Gothic, sans-serif" font-size="13">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker>
+  </defs>
+  <rect width="1080" height="760" fill="#fff"/>
+  <text x="30" y="40" font-size="20" font-weight="bold">진열대 자동 보충 · 위에서 본 배치 (축척 아님)</text>
+
+  <!-- 구역 -->
+  <rect x="20" y="70" width="310" height="670" fill="#f4f4f4"/>
+  <text x="40" y="98" font-size="15" font-weight="bold" fill="#555">고객 구역</text>
+  <text x="1050" y="98" font-size="15" font-weight="bold" fill="#555" text-anchor="end">로봇 구역</text>
+  <line x1="330" y1="70" x2="330" y2="740" stroke="#999" stroke-dasharray="6 5"/>
+
+  <!-- 로봇 작업 반경 (로봇이 테이블 오른쪽 끝에 있어 왼쪽으로 넓게 씀) -->
+  <path d="M790,0 A380,380 0 0 0 790,760" transform="translate(0,0)" fill="none"/>
+  <circle cx="800" cy="390" r="390" fill="none" stroke="#999" stroke-dasharray="4 6"/>
+  <text x="680" y="732" text-anchor="middle" fill="#777">로봇 작업 반경 (진열대 뒤쪽까지 닿는지 확인)</text>
+
+  <!-- 테이블 -->
+  <rect x="430" y="130" width="420" height="520" fill="#fafafa" stroke="#333" stroke-width="2"/>
+  <text x="840" y="640" text-anchor="end" fill="#555">실험실 테이블</text>
+
+  <!-- 진열대: 테이블 왼쪽 끝, 테이블 폭 전체 -->
+  <rect x="330" y="130" width="100" height="520" fill="#e9dcc6" stroke="#333" stroke-width="2"/>
+  <line x1="330" y1="390" x2="430" y2="390" stroke="#333" stroke-width="2"/>
+  <text x="380" y="252" text-anchor="middle" font-weight="bold" font-size="15">S1</text>
+  <text x="380" y="272" text-anchor="middle" font-size="11" fill="#555">(아래층 S3)</text>
+  <text x="380" y="512" text-anchor="middle" font-weight="bold" font-size="15">S2</text>
+  <text x="380" y="532" text-anchor="middle" font-size="11" fill="#555">(아래층 S4)</text>
+  <text x="380" y="122" text-anchor="middle" font-weight="bold">진열대 2×2</text>
+  <text x="380" y="670" text-anchor="middle" font-size="11" fill="#555">앞뒤 개방</text>
+
+  <!-- 재고 박스 4개 (스케치 위치: 로봇 왼쪽 남는 면) -->
+  <g fill="#d9c3a0" stroke="#333">
+    <rect x="470" y="165" width="140" height="120"/><rect x="640" y="165" width="120" height="120"/>
+    <rect x="470" y="495" width="140" height="120"/><rect x="640" y="495" width="120" height="120"/>
+  </g>
+  <g text-anchor="middle" font-size="12">
+    <text x="540" y="220">재고 박스</text><text x="540" y="240" fill="#444">케이스 ×4</text>
+    <text x="700" y="220">재고 박스</text><text x="700" y="240" fill="#444">케이스 ×4</text>
+    <text x="540" y="550">재고 박스</text><text x="540" y="570" fill="#444">케이스 ×4</text>
+    <text x="700" y="550">재고 박스</text><text x="700" y="570" fill="#444">케이스 ×4</text>
+  </g>
+  <text x="615" y="155" text-anchor="middle" font-size="11" fill="#555">케이스를 눕혀 마커가 위를 향함</text>
+
+  <!-- Drop zone -->
+  <rect x="470" y="410" width="90" height="56" fill="#fff" stroke="#333" stroke-dasharray="5 3"/>
+  <text x="515" y="443" text-anchor="middle" font-size="12">Drop zone</text>
+
+  <!-- 로봇 (테이블 오른쪽 끝, 비대칭) -->
+  <circle cx="800" cy="390" r="42" fill="#fff" stroke="#333" stroke-width="2"/>
+  <text x="800" y="386" text-anchor="middle" font-weight="bold">협동로봇</text>
+  <text x="800" y="404" text-anchor="middle" font-size="11" fill="#555">손목 카메라</text>
+  <line x1="756" y1="390" x2="442" y2="390" stroke="#444" stroke-width="2" marker-end="url(#a)"/>
+  <text x="600" y="380" text-anchor="middle" font-size="12">뒤쪽에서 삽입·순찰</text>
+
+  <!-- 사장용 PC (테이블 밖, 로봇 쪽) -->
+  <rect x="900" y="350" width="140" height="74" fill="#fff" stroke="#333" stroke-width="2"/>
+  <text x="970" y="382" text-anchor="middle" font-weight="bold">사장용 PC</text>
+  <text x="970" y="402" text-anchor="middle" font-size="11" fill="#555">재고 관리 · 로봇 제어</text>
+  <line x1="900" y1="387" x2="844" y2="390" stroke="#666" stroke-dasharray="4 3"/>
+
+  <!-- 고객용 PC (키오스크) + 감지 범위 -->
+  <path d="M240,580 L322,140 L322,640 Z" fill="#cfe3f5" opacity="0.55"/>
+  <path d="M240,580 L110,330 L200,320 Z" fill="#cfe3f5" opacity="0.55"/>
+  <rect x="180" y="575" width="110" height="58" fill="#fff" stroke="#333" stroke-width="2"/>
+  <text x="235" y="601" text-anchor="middle" font-weight="bold">고객용 PC</text>
+  <text x="235" y="619" text-anchor="middle" font-size="11" fill="#555">키오스크 + 웹캠</text>
+  <text x="175" y="670" text-anchor="middle" font-size="12" fill="#3a6f99">파란 영역: 결제 스캔 · 사람 감지 범위</text>
+  <text x="175" y="688" text-anchor="middle" font-size="12" fill="#3a6f99">(키오스크 앞 + 진열대 앞)</text>
+
+  <!-- 고객 -->
+  <circle cx="160" cy="390" r="22" fill="#fff" stroke="#333" stroke-width="2"/>
+  <text x="160" y="395" text-anchor="middle" font-size="12">고객</text>
+  <line x1="184" y1="390" x2="322" y2="390" stroke="#444" stroke-width="2" marker-end="url(#a)"/>
+  <text x="255" y="380" text-anchor="middle" font-size="12">앞에서 꺼냄</text>
+  <line x1="165" y1="414" x2="215" y2="568" stroke="#444" stroke-dasharray="4 3" marker-end="url(#a)"/>
+  <text x="140" y="500" font-size="12">결제</text>
+</svg>

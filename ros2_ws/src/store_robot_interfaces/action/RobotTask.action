@@ -1,0 +1,11 @@
+# kind: HOME, LOOK, PICK, PLACE
+# place: config/poses.yaml의 위치 이름 (S1~S4, BOX1~BOX4, DROP)
+# offset: 비전 보정값 (base 좌표, m)
+string kind
+string place
+geometry_msgs/Vector3 offset
+---
+bool success
+string message
+---
+string stage

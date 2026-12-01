@@ -1,0 +1,5 @@
+# link_6 -> camera_link (손-눈 보정 결과, 잔차 3.3 mm / 0.84°)
+parent: link_6
+child: camera_link
+xyz_m: [-0.01505, -0.0418, 0.07035]
+quat_xyzw: [0.498765, -0.507171, 0.500157, 0.493816]

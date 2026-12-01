@@ -1,0 +1,11 @@
+# 재고 변화 기록. event: SALE, REFILL, RETURN, MOVE, PATROL, RESTOCK
+string event
+string src
+string dst
+int32 product_id
+int32 qty
+string result
+string detail
+---
+bool success
+string message

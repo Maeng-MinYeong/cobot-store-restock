@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="26.0.0">
+  <diagram name="System Architecture v2">
+    <mxGraphModel dx="1500" dy="1160" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1480" pageHeight="1160" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="Convenience Store Restocking Robot · System Architecture v2" style="text;html=1;fontSize=20;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="10" width="760" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Customer PC ===== -->
+        <mxCell id="cpc" value="Customer PC (Wi-Fi) · kiosk next to shelf" style="swimlane;startSize=30;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="60" width="440" height="420" as="geometry" />
+        </mxCell>
+        <mxCell id="cproc" value="Process · kiosk.py (PyQt)" style="swimlane;startSize=30;html=1;fillColor=#f5f9ff;strokeColor=#6c8ebf;dashed=1;fontStyle=1;" vertex="1" parent="cpc">
+          <mxGeometry x="20" y="40" width="400" height="360" as="geometry" />
+        </mxCell>
+        <mxCell id="kiosk" value="&lt;b&gt;Kiosk UI&lt;/b&gt;&lt;br&gt;Cart · payment · connection to Owner PC" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=2;" vertex="1" parent="cproc">
+          <mxGeometry x="20" y="50" width="340" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="scan" value="&lt;b&gt;Checkout Scanner&lt;/b&gt;&lt;br&gt;ArUco product ID&lt;br&gt;No double scan (VisionGate)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="cproc">
+          <mxGeometry x="20" y="160" width="160" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="presence" value="&lt;b&gt;Presence Detector&lt;/b&gt;&lt;br&gt;MediaPipe Pose&lt;br&gt;Person at kiosk / shelf front" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="cproc">
+          <mxGeometry x="200" y="160" width="160" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="webcam" value="&lt;b&gt;Kiosk webcam&lt;/b&gt;&lt;br&gt;Views scan area + shelf front" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="140" y="520" width="220" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Owner PC ===== -->
+        <mxCell id="opc" value="Owner PC (wired 192.168.137.x robot network + Wi-Fi)" style="swimlane;startSize=30;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="560" y="60" width="880" height="600" as="geometry" />
+        </mxCell>
+        <mxCell id="oproc" value="Process · owner_ui.py (PyQt app, modules + threads)" style="swimlane;startSize=30;html=1;fillColor=#f5f9ff;strokeColor=#6c8ebf;dashed=1;fontStyle=1;" vertex="1" parent="opc">
+          <mxGeometry x="20" y="40" width="840" height="520" as="geometry" />
+        </mxCell>
+        <mxCell id="store" value="&lt;b&gt;Store Server&lt;/b&gt; · TCP :21000&lt;br&gt;Receives SALE / PERSON" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="oproc">
+          <mxGeometry x="40" y="50" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="db" value="&lt;b&gt;store.db&lt;/b&gt; (sqlite3)&lt;br&gt;products · inventory&lt;br&gt;sales · robot_log" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="oproc">
+          <mxGeometry x="40" y="170" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="safelink" value="&lt;b&gt;Safety Link&lt;/b&gt;&lt;br&gt;Modbus TCP client → robot :502" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;strokeWidth=2;" vertex="1" parent="oproc">
+          <mxGeometry x="40" y="400" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="planner" value="&lt;b&gt;Task Planner&lt;/b&gt;&lt;br&gt;Restock queue · patrol results&lt;br&gt;Runs only when no person for N s" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="oproc">
+          <mxGeometry x="310" y="50" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="link" value="&lt;b&gt;RobotLink&lt;/b&gt; · TCP server :20000" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="oproc">
+          <mxGeometry x="310" y="400" width="230" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="ui" value="&lt;b&gt;Owner UI&lt;/b&gt;&lt;br&gt;Stock · sold · revenue&lt;br&gt;Slot S1-S4 state&lt;br&gt;Patrol · restock · auto mode" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=2;" vertex="1" parent="oproc">
+          <mxGeometry x="620" y="50" width="200" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="wrist" value="&lt;b&gt;Wrist Vision&lt;/b&gt;&lt;br&gt;Box: find case by marker ID (top view)&lt;br&gt;Shelf: slot check · marker pose → dx, dy, dz" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;" vertex="1" parent="oproc">
+          <mxGeometry x="620" y="400" width="200" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Robot controller ===== -->
+        <mxCell id="robot" value="Doosan robot (192.168.137.100)" style="swimlane;startSize=30;html=1;align=left;spacingLeft=515;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="560" y="700" width="880" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="reg" value="&lt;b&gt;Built-in Modbus server&lt;/b&gt; :502&lt;br&gt;Person-flag register" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;" vertex="1" parent="robot">
+          <mxGeometry x="20" y="50" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="mon" value="&lt;b&gt;Safety Monitor&lt;/b&gt;&lt;br&gt;DRL thread polls register" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;" vertex="1" parent="robot">
+          <mxGeometry x="20" y="130" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="drl" value="&lt;b&gt;Task Executor&lt;/b&gt;&lt;br&gt;&lt;i&gt;main.drl&lt;/i&gt; · LOOK / MOVE&lt;br&gt;Poses: S1-S4 · BOX1-4 view · ZONE&lt;br&gt;Box: top grip on block → rotate 90°&lt;br&gt;Shelf: insert from back side" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="robot">
+          <mxGeometry x="310" y="50" width="280" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="wcam" value="&lt;b&gt;Wrist camera&lt;/b&gt;&lt;br&gt;On gripper · USB to Owner PC" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="robot">
+          <mxGeometry x="640" y="50" width="200" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Work site ===== -->
+        <mxCell id="site" value="Work site" style="swimlane;startSize=30;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="640" width="440" height="280" as="geometry" />
+        </mxCell>
+        <mxCell id="shelf" value="&lt;b&gt;Shelf&lt;/b&gt; 2×2, 1 case per slot&lt;br&gt;Open both sides:&lt;br&gt;customer front / robot back&lt;br&gt;Slot markers on slot floor" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;" vertex="1" parent="site">
+          <mxGeometry x="20" y="40" width="190" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="boxes" value="&lt;b&gt;Stock boxes&lt;/b&gt; ×4 (on table)&lt;br&gt;Cases lying, back plate up&lt;br&gt;Marker faces up: wrist cam&lt;br&gt;picks the right case from above" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;" vertex="1" parent="site">
+          <mxGeometry x="230" y="40" width="190" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="zone" value="&lt;b&gt;Drop zone&lt;/b&gt;&lt;br&gt;Temporary spot for swaps" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;" vertex="1" parent="site">
+          <mxGeometry x="20" y="170" width="190" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ===== edges: solid = between processes / devices, dashed = inside one process or controller ===== -->
+        <mxCell id="c1" value="USB" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0.09;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="webcam" target="scan">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c2" value="USB" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0.91;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="webcam" target="presence">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" value="product ID" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=0;entryX=0.235;entryY=1;" edge="1" parent="1" source="scan" target="kiosk">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" value="person 0/1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=0;entryX=0.765;entryY=1;" edge="1" parent="1" source="presence" target="kiosk">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" value="TCP :21000 (Wi-Fi)&lt;br&gt;SALE · PERSON every 1 s" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=1;exitY=0.3;entryX=0;entryY=0.3;" edge="1" parent="1" source="kiosk" target="store">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="o1" value="SALE → stock −1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="store" target="db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="o2" value="person · sale" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=1;exitY=0.5;entryX=0;entryY=0.39;" edge="1" parent="1" source="store" target="planner">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="o3" value="person flag&lt;br&gt;(direct path)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;strokeColor=#b85450;exitX=0;exitY=0.8;entryX=0;entryY=0.5;" edge="1" parent="1" source="store" target="safelink">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="595" y="206" />
+              <mxPoint x="595" y="530" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o4" value="inventory" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;startArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.8;" edge="1" parent="1" source="db" target="planner">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="855" y="315" />
+              <mxPoint x="855" y="222" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="o5" value="state · tasks" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;startArrow=classic;exitX=1;exitY=0.5;entryX=0;entryY=0.41;" edge="1" parent="1" source="planner" target="ui">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="o6" value="LOOK · MOVE · OFFSET&lt;br&gt;AT · done" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;startArrow=classic;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="planner" target="link">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="o7" value="slot state · correction" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;exitX=0;exitY=0.25;entryX=1;entryY=0.8;" edge="1" parent="1" source="wrist" target="planner">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1160" y="520" />
+              <mxPoint x="1160" y="222" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="r1" value="commands" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0.3;exitY=1;entryX=0.318;entryY=0;" edge="1" parent="1" source="link" target="drl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r2" value="replies · pose&lt;br&gt;(robot connects)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0.646;exitY=0;entryX=0.7;entryY=1;" edge="1" parent="1" source="drl" target="link">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r3" value="Modbus TCP write" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;strokeColor=#b85450;exitX=0.5;exitY=1;entryX=0.7;entryY=0;" edge="1" parent="1" source="safelink" target="reg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#b85450;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="reg" target="mon">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r5" value="stop / slow" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;dashed=1;strokeColor=#b85450;exitX=1;exitY=0.5;entryX=0;entryY=0.88;" edge="1" parent="1" source="mon" target="drl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r6" value="USB" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="wcam" target="wrist">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r7" value="grip · place · patrol" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;labelBackgroundColor=#ffffff;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=1;" edge="1" parent="1" source="drl" target="site">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1010" y="950" />
+              <mxPoint x="260" y="950" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ===== messages ===== -->
+        <mxCell id="proto" value="&lt;b&gt;Messages&lt;/b&gt;&lt;br&gt;Customer → Owner (TCP 21000): SALE,order_id,product,qty → OK / OUT_OF_STOCK · PERSON,0|1 every 1 s (no message for 3 s = person present)&lt;br&gt;Owner → Robot (TCP 20000): LOOK,slot · MOVE,src,dst · OFFSET,dx,dy,dz · ABORT (only right after AT)&lt;br&gt;Robot → Owner (TCP 20000): AT,src · POS,... · done · error,reason&lt;br&gt;Owner → Robot (Modbus TCP 502): person-flag register (safety, separate from commands)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="980" width="760" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- ===== legend ===== -->
+        <mxCell id="legend" value="Legend" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#666666;verticalAlign=top;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="980" width="300" height="174" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1" value="" style="rounded=0;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="30" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1t" value="Camera (hardware)" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="28" width="240" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" value="" style="rounded=0;html=1;fillColor=#f5f9ff;strokeColor=#6c8ebf;dashed=1;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="54" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2t" value="OS process" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="52" width="240" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" value="" style="rounded=0;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="78" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3t" value="Data store" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="76" width="240" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4" value="" style="rounded=0;html=1;fillColor=#ffffff;strokeColor=#b85450;strokeWidth=2;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="102" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4t" value="Safety path (red)" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="100" width="240" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg5" value="" style="line;html=1;strokeWidth=2;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="126" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg5t" value="Between processes / devices" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="124" width="240" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg6" value="" style="line;html=1;dashed=1;" vertex="1" parent="legend">
+          <mxGeometry x="10" y="150" width="30" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lg6t" value="Inside one process / controller" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+          <mxGeometry x="50" y="148" width="240" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
