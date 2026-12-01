@@ -6,44 +6,60 @@
 
 ## 구성
 
-| 폴더 | 내용 |
+| 경로 | 내용 |
 |---|---|
-| `ros2_ws/src/store_robot` | ROS 2 노드 (store_server, wrist_vision, robot_link, task_planner, safety, owner_ui), 도구 (teach, handeye), 키오스크 (`kiosk/`) |
-| `ros2_ws/src/store_robot_interfaces` | 메시지, 서비스, 액션 |
+| `store_ws/src/store_robot` | ROS 2 노드 (store_server, wrist_vision, robot_link, task_planner, safety, owner_ui), 도구 (teach, handeye), 키오스크 (`kiosk/`) |
+| `store_ws/src/store_robot_interfaces` | 메시지, 서비스, 액션 |
 | `final_project` | 기획안, 구조도, 케이스 모델, 카메라 마운트, 마커 인쇄물, 화면 캡처, 실습실 체크리스트, 잡기 시험 (`lab_tests/`) |
+| `Dockerfile`, `docker/`, `compose.yaml` | 도커 실행 환경 |
 
-## 환경
+## 도커로 실행
 
-- Ubuntu 22.04, ROS 2 Humble, Python 3.10
-- 두산 ROS 2 드라이버 (저장소에 포함하지 않음)
-  ```bash
-  cd ~/ros2_ws/src && git clone -b humble https://github.com/doosan-robotics/doosan-robot2.git
-  cd doosan-robot2 && git checkout 0e72958
-  ```
-- RealSense: `sudo apt install ros-humble-realsense2-camera`
-
-## 빌드와 실행
+이미지에 ROS 2 Humble, 두산 드라이버(doosan-robot2 `0e72958`), RealSense 드라이버, 이 프로젝트가 들어간다.
 
 ```bash
-cp -r ros2_ws/src/* ~/ros2_ws/src/
-cd ~/ros2_ws && colcon build --packages-select store_robot_interfaces store_robot && source install/setup.bash
+xhost +local:                       # 컨테이너 GUI (관리 화면, RViz)
+docker compose build                # 처음 한 번 (컨트롤러 3.x면 DRCF_VER=3 docker compose build)
 
-ros2 launch dsr_bringup2 dsr_bringup2_rviz.launch.py mode:=real host:=192.168.137.100 model:=m0609
-ros2 launch store_robot store_robot.launch.py
+docker compose up driver            # 두산 드라이버 (ROBOT_IP=192.168.137.100 기본)
+docker compose up store             # 매장 노드 + RealSense + 관리 화면
 ```
 
-시험: `cd ros2_ws/src/store_robot && python3 -m pytest test`, `cd kiosk && python3 -m pytest test_kiosk_logic.py`
-
-## 키오스크 (고객용 PC)
+도구와 시험:
 
 ```bash
-python3 -m virtualenv ~/.venvs/kiosk && ~/.venvs/kiosk/bin/pip install mediapipe opencv-python pyyaml PyQt6
-curl -L --create-dirs -o ros2_ws/src/store_robot/kiosk/models/pose_landmarker_lite.task \
-  https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task
-cd ros2_ws/src/store_robot/kiosk && ~/.venvs/kiosk/bin/python kiosk.py --host <사장용 PC IP> --fullscreen
+docker compose run --rm store ros2 run store_robot teach
+docker compose run --rm store ros2 run store_robot handeye --ros-args -p mode:=auto
+docker compose run --rm store bash -c "cd src/store_robot && python3 -m pytest test"
 ```
 
-MediaPipe가 numpy 2를 설치하므로 ROS와 분리된 가상환경에서 실행한다.
+- `store_ws/src/store_robot`는 컨테이너에 그대로 연결되어 코드와 `config/`(티칭값, 카메라 보정값) 수정이 바로 반영된다.
+- DB, 보정 기준, 손-눈 보정 결과(`~/.ros`)는 `data/`에 남는다.
+- 에뮬레이터: `DRCF_VER=3 docker compose build`, `docker compose --profile emulator up emulator`, `ROBOT_IP=127.0.0.1 docker compose up driver`
+
+## 도커 없이
+
+```bash
+mkdir -p ~/store_ws/src && cp -r store_ws/src/* ~/store_ws/src/
+cd ~/store_ws/src && git clone -b humble https://github.com/doosan-robotics/doosan-robot2.git && git -C doosan-robot2 checkout 0e72958
+sudo apt install ros-humble-realsense2-camera
+cd ~/store_ws && colcon build --symlink-install --packages-up-to dsr_bringup2 dsr_controller2 dsr_description2 store_robot && source install/setup.bash
+```
+
+
+## 키오스크 (고객용 Windows PC)
+
+ROS 없이 같은 네트워크의 사장용 PC(TCP 21000)에 접속한다. Python 3.10~3.12, 저장소 전체를 받아 둔다.
+
+```powershell
+cd store_ws\src\store_robot\kiosk
+py -3.10 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+curl.exe -L --create-dirs -o models\pose_landmarker_lite.task https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task
+.venv\Scripts\python kiosk.py --host <사장용 PC IP> --fullscreen
+```
+
+사장용 PC 방화벽에서 TCP 21000을 열어 둔다 (`sudo ufw allow 21000/tcp`, ufw를 쓸 때).
 
 ## 마커
 

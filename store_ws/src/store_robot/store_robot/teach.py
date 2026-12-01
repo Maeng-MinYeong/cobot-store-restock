@@ -43,7 +43,8 @@ JOG_VEL_J, JOG_VEL_L, GO_VEL_J, GO_VEL_L = 10.0, 20.0, 10.0, 30.0
 class Teach(Node):
     def __init__(self):
         super().__init__('teach')
-        default = os.path.expanduser('~/ros2_ws/src/store_robot/config/poses.yaml')
+        ws = os.environ.get('STORE_WS', os.path.expanduser('~/store_ws'))
+        default = os.path.join(ws, 'src/store_robot/config/poses.yaml')
         self.declare_parameter('poses_file', default)
         self.declare_parameter('robot_ns', '/dsr01')
         self.path = self.get_parameter('poses_file').value

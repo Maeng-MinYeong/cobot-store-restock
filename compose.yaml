@@ -1,0 +1,39 @@
+x-ros: &ros
+  image: cobot-store-restock:humble
+  build:
+    context: .
+    args:
+      DRCF_VER: ${DRCF_VER:-2}
+  network_mode: host
+  ipc: host
+  environment:
+    - DISPLAY=${DISPLAY:-:0}
+    - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
+  volumes:
+    - /tmp/.X11-unix:/tmp/.X11-unix
+    - ./store_ws/src/store_robot:/store_ws/src/store_robot
+    - ./data:/root/.ros
+
+services:
+  driver:
+    <<: *ros
+    command: ros2 launch dsr_bringup2 dsr_bringup2_rviz.launch.py mode:=real host:=${ROBOT_IP:-192.168.137.100} model:=m0609 gui:=false
+
+  store:
+    <<: *ros
+    privileged: true
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - /dev:/dev
+      - ./store_ws/src/store_robot:/store_ws/src/store_robot
+      - ./data:/root/.ros
+    command: ros2 launch store_robot store_robot.launch.py
+
+  emulator:
+    image: doosanrobot/dsr_emulator:3.0.1
+    profiles: [emulator]
+    privileged: true
+    environment:
+      - ROBOT_MODEL=M0609
+    ports:
+      - "12345:12345"

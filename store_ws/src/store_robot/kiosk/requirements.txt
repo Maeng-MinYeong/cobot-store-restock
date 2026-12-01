@@ -1,0 +1,4 @@
+mediapipe==1.2.3
+opencv-python==5.1.0.95
+PyQt6==6.12.1
+PyYAML

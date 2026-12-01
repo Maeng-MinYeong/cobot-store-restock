@@ -118,7 +118,7 @@ class HandEye(Node):
                     f'잔차 {dt:.1f} mm / {dr:.2f}°)\n')
             yaml.safe_dump(out, f, allow_unicode=True, sort_keys=False)
         lines.append(f'저장: {path}\n  link_6 -> camera_link {out["xyz_m"]} m, quat {out["quat_xyzw"]}')
-        lines.append(f'  확인 후: cp {path} ~/ros2_ws/src/store_robot/config/camera.yaml && colcon build --packages-select store_robot')
+        lines.append(f'  확인 후: cp {path} $STORE_WS/src/store_robot/config/camera.yaml && colcon build --packages-select store_robot')
         return '\n'.join(lines)
 
     def flange_tf(self):
