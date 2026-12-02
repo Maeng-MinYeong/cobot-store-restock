@@ -1,5 +1,5 @@
 x-ros: &ros
-  image: cobot-store-restock:humble
+  image: cobot-store-restock:humble-drcf${DRCF_VER:-2}
   build:
     context: .
     args:
@@ -9,10 +9,12 @@ x-ros: &ros
   environment:
     - DISPLAY=${DISPLAY:-:0}
     - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
+    - PYTHONDONTWRITEBYTECODE=1
   volumes:
     - /tmp/.X11-unix:/tmp/.X11-unix
     - ./store_ws/src/store_robot:/store_ws/src/store_robot
     - ./data:/root/.ros
+    - ./final_project/lab_tests:/store_ws/lab_tests
 
 services:
   driver:
@@ -27,12 +29,15 @@ services:
       - /dev:/dev
       - ./store_ws/src/store_robot:/store_ws/src/store_robot
       - ./data:/root/.ros
+      - ./final_project/lab_tests:/store_ws/lab_tests
     command: ros2 launch store_robot store_robot.launch.py
 
   emulator:
     image: doosanrobot/dsr_emulator:3.0.1
     profiles: [emulator]
     privileged: true
+    tty: true
+    stdin_open: true
     environment:
       - ROBOT_MODEL=M0609
     ports:

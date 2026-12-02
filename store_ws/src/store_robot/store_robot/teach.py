@@ -86,12 +86,16 @@ class Teach(Node):
         self.wait()
 
     def save(self):
+        owner = os.stat(os.path.dirname(self.path))
         if not self.backed_up and os.path.exists(self.path):
-            shutil.copy2(self.path, f'{self.path}.bak-{time.strftime("%Y%m%d-%H%M%S")}')
+            bak = f'{self.path}.bak-{time.strftime("%Y%m%d-%H%M%S")}'
+            shutil.copy2(self.path, bak)
+            os.chown(bak, owner.st_uid, owner.st_gid)
             self.backed_up = True
         body = yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False, default_flow_style=None, width=140)
         with open(self.path + '.tmp', 'w', encoding='utf-8') as f:
             f.write(HEADER + body)
+        os.chown(self.path + '.tmp', owner.st_uid, owner.st_gid)   # 컨테이너(root)에서 저장해도 호스트 사용자 소유로
         os.replace(self.path + '.tmp', self.path)
 
     def mark(self, place, field):

@@ -31,11 +31,20 @@ docker compose up store             # 매장 노드 + RealSense + 관리 화면
 docker compose run --rm store ros2 run store_robot teach
 docker compose run --rm store ros2 run store_robot handeye --ros-args -p mode:=auto
 docker compose run --rm store bash -c "cd src/store_robot && python3 -m pytest test"
+docker compose exec store python3 /store_ws/lab_tests/grab_test.py onetake 0   # 마커 0번 잡기 시험 (store 실행 중)
 ```
 
 - `store_ws/src/store_robot`는 컨테이너에 그대로 연결되어 코드와 `config/`(티칭값, 카메라 보정값) 수정이 바로 반영된다.
 - DB, 보정 기준, 손-눈 보정 결과(`~/.ros`)는 `data/`에 남는다.
-- 에뮬레이터: `DRCF_VER=3 docker compose build`, `docker compose --profile emulator up emulator`, `ROBOT_IP=127.0.0.1 docker compose up driver`
+- 이미지는 `DRCF_VER`별로 따로 만들어진다 (`humble-drcf2` 실습실 로봇, `humble-drcf3` 에뮬레이터).
+- 에뮬레이터 연습:
+  ```bash
+  DRCF_VER=3 docker compose build driver
+  docker compose --profile emulator up -d emulator      # 30초쯤 기다린다
+  DRCF_VER=3 ROBOT_IP=127.0.0.1 docker compose up driver
+  DRCF_VER=3 docker compose run --rm store ros2 launch store_robot store_robot.launch.py camera:=false
+  ```
+- 실습실 진행 순서는 `final_project/실습실_체크리스트_최종프로젝트.md`.
 
 ## 도커 없이
 
