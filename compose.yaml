@@ -12,6 +12,7 @@ x-ros: &ros
     - PYTHONDONTWRITEBYTECODE=1
   volumes:
     - /tmp/.X11-unix:/tmp/.X11-unix
+    - /etc/localtime:/etc/localtime:ro
     - ./store_ws/src/store_robot:/store_ws/src/store_robot
     - ./data:/root/.ros
     - ./final_project/lab_tests:/store_ws/lab_tests
@@ -26,6 +27,7 @@ services:
     privileged: true
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix
+      - /etc/localtime:/etc/localtime:ro
       - /dev:/dev
       - ./store_ws/src/store_robot:/store_ws/src/store_robot
       - ./data:/root/.ros
