@@ -44,7 +44,8 @@ def generate_launch_description():
              parameters=[{'products': products, 'db_path': arg('db_path')}]),
         Node(package='store_robot', executable='wrist_vision'),
         Node(package='store_robot', executable='robot_link', parameters=[{'poses_file': cfg('poses.yaml')}]),
-        Node(package='store_robot', executable='task_planner', parameters=[{'refs_file': arg('refs_file')}]),
+        Node(package='store_robot', executable='task_planner',
+             parameters=[{'refs_file': arg('refs_file'), 'poses_file': cfg('poses.yaml')}]),
         Node(package='store_robot', executable='safety', parameters=[{'require_kiosk': arg('require_kiosk')}]),
         Node(package='store_robot', executable='owner_ui', condition=IfCondition(arg('ui'))),
     ])

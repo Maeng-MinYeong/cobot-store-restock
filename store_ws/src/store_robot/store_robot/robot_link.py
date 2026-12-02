@@ -8,7 +8,7 @@ from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.node import Node
 from store_robot_interfaces.action import RobotTask
 
-from store_robot.handeye_math import grip_path
+from store_robot.handeye_math import approach_of
 from store_robot.ros_util import CB, call, spin
 
 
@@ -28,6 +28,8 @@ class RobotLink(Node):
             cfg = yaml.safe_load(f)
         self.home_j = cfg['home_j']
         self.places = cfg['places']
+        for v in self.places.values():   # approach_x 가 없으면 grip_x 에서 approach_mm(기본 80) 물러난 자세
+            v['approach_x'] = approach_of(v, cfg.get('approach_mm', 80))
         self.grip = cfg['gripper']
         # 열린 상태에서 다시 열기를 보내면 팔 전원이 꺼짐
         self.grip_closed = self.grip.get('initial', 'open') == 'closed'
@@ -39,7 +41,7 @@ class RobotLink(Node):
                      goal_callback=self.on_goal, cancel_callback=lambda _g: CancelResponse.ACCEPT)
         self.get_logger().info(f'위치 {len(self.places)}개: {", ".join(self.places)}')
         taught = cfg.get('taught', {})
-        left = [f'{p}.{f}' for p, v in self.places.items() for f in ('look_j', 'approach_x', 'grip_x')
+        left = [f'{p}.{f}' for p, v in self.places.items() for f in ('look_j', 'grip_x')
                 if f not in taught.get(p, [])]
         if left:
             self.get_logger().warn(f'아직 티칭 안 된 항목 {len(left)}개 (임시값): {", ".join(left[:6])}'
@@ -101,8 +103,9 @@ class RobotLink(Node):
         result = RobotTask.Result()
         off = (g.offset.x, g.offset.y, g.offset.z)
         try:
-            if max(abs(v) for v in off) > self.max_offset:
-                raise RuntimeError(f'보정값 {off}가 허용 범위 ±{self.max_offset} m 초과')
+            limit = self.places.get(g.place, {}).get('max_offset_m', self.max_offset)
+            if max(abs(v) for v in off) > limit:
+                raise RuntimeError(f'보정값 {off}가 허용 범위 ±{limit} m 초과')
             if g.kind == 'HOME':
                 self.stage('대기 자세')
                 self.movej(self.home_j)
@@ -114,23 +117,15 @@ class RobotLink(Node):
             elif g.kind in ('PICK', 'PLACE'):
                 p = self.places[g.place]
                 pick = g.kind == 'PICK'
-                if 'pre_mm' in p:
-                    pre_a, pre_g, back = grip_path(p['approach_x'], p['grip_x'], p['pre_mm'])
-                    path_in = [p['approach_x'], pre_a, pre_g] if pick else [back, pre_g]
-                    path_out = [pre_g, back] if pick else [pre_g, pre_a, p['approach_x']]
-                else:
-                    path_in, path_out = [p['approach_x']], [p['approach_x']]
                 self.stage(f'{g.place} 접근')
-                for x in path_in:
-                    self.movel(x, off)
+                self.movel(p['approach_x'], off)
                 if pick:
                     self.gripper(False)
                 self.stage(f'{g.place} {"잡기" if pick else "놓기"}')
                 self.movel(p['grip_x'], off)
                 self.gripper(pick)
                 self.stage(f'{g.place} 빠지기')
-                for x in path_out:
-                    self.movel(x, off)
+                self.movel(p['approach_x'], off)
             else:
                 raise RuntimeError(f'모르는 작업: {g.kind}')
             goal.succeed()

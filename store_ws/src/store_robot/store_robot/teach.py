@@ -15,13 +15,14 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from store_robot_interfaces.srv import TeachRef
 
+from store_robot.handeye_math import approach_of
 from store_robot.logic import CASES_PER_PRODUCT, SLOT_MARKER_BASE, SLOTS
 from store_robot.ros_util import call
 
 HELP = """
   list                          티칭 상태
   pos                           현재 관절·공구 자세
-  S1 look|approach|grip         현재 자세 저장
+  S1 look|grip                  현재 자세 저장 (approach 는 grip 에서 자동 계산, 따로 저장도 가능)
   home                          현재 관절 자세를 대기 자세로 저장
   j <축1~6> <deg>               관절 이동  예) j 1 +5
   x <x|y|z> <mm>                공구 이동  예) x z -10
@@ -31,9 +32,11 @@ HELP = """
 """
 
 FIELDS = {'look': 'look_j', 'approach': 'approach_x', 'grip': 'grip_x'}
+REQUIRED = ('look_j', 'grip_x')     # approach_x 는 없으면 grip_x 에서 계산
 HEADER = """# 티칭 위치 (teach 도구가 저장. taught = 실제로 티칭한 항목, 없는 항목은 아직 임시값)
 # look_j: 손목 카메라로 그 자리를 보는 관절 자세 [deg]
-# approach_x / grip_x: 접근점과 잡기·놓기 자세 [mm, deg ZYZ], 두산 base 기준 (펜던트 TCP 설정과 같게 유지)
+# grip_x: 잡기·놓기 자세 [mm, deg ZYZ], 두산 base 기준 (펜던트 TCP 설정과 같게 유지)
+# approach_x: 없으면 grip_x 에서 공구축 반대로 approach_mm(기본 80) 물러난 자세로 계산 (적으면 그 값을 씀)
 #   BOX*: 눕힌 케이스 손잡이를 위에서 잡는 자세 (툴이 아래를 봄)
 #   S*  : 세운 케이스를 진열대 뒤쪽에서 수평으로 넣는 자세 (툴이 진열대를 봄, 박스 자세에서 90° 회전)
 """
@@ -115,9 +118,11 @@ class Teach(Node):
             rows = [f"home      {'✔' if self.cfg['taught'].get('home') else '·'} {self.cfg['home_j']}"]
             for p in places:
                 t = self.cfg['taught'].get(p, [])
-                rows.append(f'{p:5s}  ' + '  '.join(f"{'✔' if f in t else '·'} {k}" for k, f in FIELDS.items()))
-            left = sum(1 for p in places for f in FIELDS.values() if f not in self.cfg['taught'].get(p, []))
-            return '\n'.join(rows) + f'\n남은 임시값 {left}개 / {len(places) * len(FIELDS)}'
+                auto = '' if 'approach_x' in places[p] else '  (approach 자동)'
+                rows.append(f'{p:5s}  ' + '  '.join(f"{'✔' if f in t else '·'} {k}" for k, f in FIELDS.items()
+                                                     if f in REQUIRED or f in places[p]) + auto)
+            left = sum(1 for p in places for f in REQUIRED if f not in self.cfg['taught'].get(p, []))
+            return '\n'.join(rows) + f'\n남은 임시값 {left}개 / {len(places) * len(REQUIRED)}'
         if cmd == 'pos':
             return f'관절 {self.posj()}\n공구 {self.posx()}'
         if cmd == 'home':
@@ -149,7 +154,12 @@ class Teach(Node):
             return f'공구 {self.posx()}'
         if cmd == 'go' and len(a) == 3 and (a[1] == 'home' or (a[1] in places and a[2] in FIELDS)):
             field = 'home_j' if a[1] == 'home' else FIELDS[a[2]]
-            target = self.cfg['home_j'] if a[1] == 'home' else places[a[1]][field]
+            if a[1] == 'home':
+                target = self.cfg['home_j']
+            elif field == 'approach_x':
+                target = [round(v, 2) for v in approach_of(places[a[1]], self.cfg.get('approach_mm', 80))]
+            else:
+                target = places[a[1]][field]
             if input(f'{a[1]}.{field} {target} 로 천천히 이동합니다. 주변 확인 후 y: ').strip() != 'y':
                 return '취소'
             (self.movej if field.endswith('_j') else self.movel)(target, GO_VEL_J if field.endswith('_j') else GO_VEL_L)

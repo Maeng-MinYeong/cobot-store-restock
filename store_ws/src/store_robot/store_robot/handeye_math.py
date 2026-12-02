@@ -48,16 +48,18 @@ def posx_to_T(px):
     return T
 
 
-def grip_path(approach_x, grip_x, pre_mm):
-    """회전 접근 경유점 (pre_a, pre_g, back)"""
-    A, G = posx_to_T(approach_x), posx_to_T(grip_x)
-    pre = G[:3, 3] - G[:3, 2] * pre_mm / 1000
+def approach_from_grip(grip_x, mm):
+    """grip 자세에서 공구축(z) 반대로 mm 물러난 접근 자세 (진열대는 뒤로, 박스는 위로)"""
+    T = posx_to_T(grip_x)
+    T[:3, 3] -= T[:3, 2] * mm / 1000
+    return T_to_posx(T)
 
-    def pose(R, p):
-        T = np.eye(4)
-        T[:3, :3], T[:3, 3] = R, p
-        return T_to_posx(T)
-    return pose(A[:3, :3], pre), pose(G[:3, :3], pre), pose(G[:3, :3], A[:3, 3])
+
+def approach_of(place, default_mm):
+    """티칭한 approach_x 가 있으면 그것, 없으면 grip_x 에서 계산"""
+    if 'approach_x' in place:
+        return place['approach_x']
+    return approach_from_grip(place['grip_x'], place.get('approach_mm', default_mm))
 
 
 def T_to_posx(T):

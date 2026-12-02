@@ -16,7 +16,7 @@ from tf2_ros import Buffer, TransformListener
 
 from store_robot.logic import (EMPTY, SLOT_MARKER_BASE, SLOTS, box_of, case_ids, classify, home_slot, plan_fixes,
                                 product_of)
-from store_robot.offset import compute_offset, make_T, marker_in_base, robust_mean, yaw_deg
+from store_robot.offset import compute_offset, make_T, marker_in_base, nearest, robust_mean, yaw_deg
 from store_robot.ros_util import CB, call, spin
 
 
@@ -28,6 +28,13 @@ class TaskPlanner(Node):
         self.declare_parameter('samples', 5)
         self.declare_parameter('max_offset_m', 0.03)
         self.declare_parameter('max_yaw_deg', 10.0)
+        self.declare_parameter('poses_file', '')
+        self.max_off = {}                   # 위치별 보정 허용 범위 (poses.yaml, 박스는 2x2 배치라 크게)
+        if self.get_parameter('poses_file').value:
+            with open(self.get_parameter('poses_file').value, encoding='utf-8') as f:
+                cfg = yaml.safe_load(f)
+            default = cfg.get('max_offset_m', self.get_parameter('max_offset_m').value)
+            self.max_off = {p: v.get('max_offset_m', default) for p, v in cfg['places'].items()}
         self.srv_clients = {}
         self.hold = True
         self.auto = False
@@ -150,19 +157,22 @@ class TaskPlanner(Node):
         self.log(f'{place}: 마커가 보이지 않음 ({retries + 1}번 촬영)')
         return []
 
-    def locate(self, ids):
+    def locate(self, ids, near=None):
+        """ids 중 한 마커의 base 기준 (위치, yaw) 중앙값. 여럿 보이면 near(기준 위치)에 가장 가까운 것, 없으면 번호가 작은 것"""
         ids, samples = set(ids), []
         for _ in range(int(self.get_parameter('samples').value)):
             arr = self.snapshot()
-            m = next((m for m in sorted(arr.markers, key=lambda m: m.id) if m.id in ids), None) if arr else None
-            if m is not None:
-                ids = {m.id}
+            cands = sorted((m for m in arr.markers if m.id in ids), key=lambda m: m.id) if arr else []
+            if cands:
                 tf = self.tf.lookup_transform(self.get_parameter('base_frame').value, arr.header.frame_id, Time())
                 t, q = tf.transform.translation, tf.transform.rotation
                 T = make_T([t.x, t.y, t.z], [q.x, q.y, q.z, q.w])
-                p, o = m.pose.position, m.pose.orientation
-                xyz, R = marker_in_base(T, [p.x, p.y, p.z], [o.x, o.y, o.z, o.w])
-                samples.append((xyz, yaw_deg(R)))
+                poses = [marker_in_base(T, [m.pose.position.x, m.pose.position.y, m.pose.position.z],
+                                        [m.pose.orientation.x, m.pose.orientation.y, m.pose.orientation.z,
+                                         m.pose.orientation.w]) for m in cands]
+                k = nearest([p[0] for p in poses], near) if near is not None and len(cands) > 1 else 0
+                ids = {cands[k].id}             # 한 번 고른 케이스만 계속 본다
+                samples.append((poses[k][0], yaw_deg(poses[k][1])))
             time.sleep(0.07)
         if len(samples) < 3:
             raise RuntimeError(f'마커 {sorted(ids)} 인식 부족 ({len(samples)}프레임)')
@@ -173,10 +183,10 @@ class TaskPlanner(Node):
         if ref is None:
             self.log(f'{place}:{kind} 기준 없음 -> 보정 0 (teach_ref 필요)')
             return (0.0, 0.0, 0.0)
-        xyz, yaw = self.locate(ids)
+        xyz, yaw = self.locate(ids, near=ref['xyz_m'])
+        max_m = self.max_off.get(place, self.get_parameter('max_offset_m').value)
         try:
-            off = compute_offset(ref['xyz_m'], ref['yaw_deg'], xyz, yaw,
-                                 self.get_parameter('max_offset_m').value, self.get_parameter('max_yaw_deg').value)
+            off = compute_offset(ref['xyz_m'], ref['yaw_deg'], xyz, yaw, max_m, self.get_parameter('max_yaw_deg').value)
         except ValueError as exc:
             raise RuntimeError(f'{place} 보정 중단: {exc}') from exc
         self.log(f'{place}:{kind} 보정 {tuple(round(v * 1000, 1) for v in off)} mm')

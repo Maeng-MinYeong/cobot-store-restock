@@ -42,3 +42,9 @@ def compute_offset(ref_xyz, ref_yaw, now_xyz, now_yaw, max_m=0.03, max_yaw=10.0)
     if abs(dyaw) > max_yaw:
         raise ValueError(f'회전 차이 {dyaw:.1f}°가 ±{max_yaw:.0f}° 초과')
     return tuple(float(v) for v in d)
+
+
+def nearest(points, ref_xyz):
+    """기준 위치에 가장 가까운 점의 번호 (박스 안 여러 케이스 중 고르기)"""
+    d = np.linalg.norm(np.asarray(points, float) - np.asarray(ref_xyz, float), axis=1)
+    return int(np.argmin(d))

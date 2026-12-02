@@ -40,11 +40,11 @@ def test_posx_zyz_roundtrip():
         assert np.abs(T - posx_to_T(T_to_posx(T))).max() < 1e-9, px
 
 
-def test_grip_path_rotate_in_front():
-    from store_robot.handeye_math import grip_path, posx_to_T
-    app, grip = [550, 0, 300, 0, 90, 0], [650, 0, 300, 0, 90, 90]
-    pre_a, pre_g, back = grip_path(app, grip, 50)
-    assert np.allclose(pre_a[:3], [600, 0, 300]) and np.allclose(pre_g[:3], [600, 0, 300])
-    assert np.allclose(posx_to_T(pre_a)[:3, :3], posx_to_T(app)[:3, :3])      # 돌리기 전
-    assert np.allclose(posx_to_T(pre_g)[:3, :3], posx_to_T(grip)[:3, :3])     # 돌린 뒤
-    assert np.allclose(back[:3], app[:3]) and np.allclose(posx_to_T(back)[:3, :3], posx_to_T(grip)[:3, :3])
+def test_approach_from_grip():
+    from store_robot.handeye_math import approach_of
+    side = {'grip_x': [650, -150, 450, 0, 90, 0]}          # 진열대를 수평으로 봄 (공구 z = +x)
+    assert np.allclose(approach_of(side, 80)[:3], [570, -150, 450])
+    down = {'grip_x': [-300, -300, 120, 0, 180, 0], 'approach_mm': 50}   # 위에서 아래를 봄
+    assert np.allclose(approach_of(down, 80)[:3], [-300, -300, 170])
+    taught = {'grip_x': [0, 0, 0, 0, 180, 0], 'approach_x': [1, 2, 3, 0, 180, 0]}
+    assert approach_of(taught, 80) == [1, 2, 3, 0, 180, 0]  # 직접 티칭한 값이 우선
