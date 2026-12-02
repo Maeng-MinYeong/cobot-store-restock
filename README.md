@@ -13,17 +13,36 @@
 | `final_project` | 기획안, 구조도, 케이스 모델, 카메라 마운트, 마커 인쇄물, 화면 캡처, 실습실 체크리스트, 잡기 시험 (`lab_tests/`) |
 | `Dockerfile`, `docker/`, `compose.yaml` | 도커 실행 환경 |
 
+처음이면 실습실 진행 순서를 담은 [`final_project/실습실_체크리스트_최종프로젝트.md`](final_project/실습실_체크리스트_최종프로젝트.md)부터 본다.
+
+## 준비
+
+- Ubuntu PC (22.04 또는 24.04). 드라이버·관리 화면·RealSense를 컨테이너에서 쓰므로 Windows·Mac은 안 된다 (키오스크만 Windows)
+- Docker Engine + compose 플러그인: https://docs.docker.com/engine/install/ubuntu/ 설치 후
+  `sudo usermod -aG docker $USER` 하고 다시 로그인
+- 저장소 받기
+  ```bash
+  git clone https://github.com/Maeng-MinYeong/cobot-store-restock.git
+  cd cobot-store-restock
+  ```
+- 로봇 연결: 랜선을 로봇 공유기에 꽂고 유선 연결을 자동(DHCP)으로 → `ip -4 addr` 에 `192.168.137.x`, `ping 192.168.137.100`
+
 ## 도커로 실행
 
 이미지에 ROS 2 Humble, 두산 드라이버(doosan-robot2 `0e72958`), RealSense 드라이버, 이 프로젝트가 들어간다.
+처음 빌드는 인터넷이 필요하고 약 5 GB, 10~20분 걸린다.
 
 ```bash
-xhost +local:                       # 컨테이너 GUI (관리 화면, RViz)
 docker compose build                # 처음 한 번 (컨트롤러 3.x면 DRCF_VER=3 docker compose build)
 
-docker compose up driver            # 두산 드라이버 (ROBOT_IP=192.168.137.100 기본)
-docker compose up store             # 매장 노드 + RealSense + 관리 화면
+xhost +local:                       # 컨테이너 화면(관리 화면, RViz) 허용. 재부팅·로그인마다 다시
+docker compose up driver            # 터미널 1: 두산 드라이버 (ROBOT_IP=192.168.137.100 기본)
+docker compose up store             # 터미널 2: 매장 노드 + RealSense + 관리 화면
 ```
+
+- 카메라 없이: `docker compose run --rm store ros2 launch store_robot store_robot.launch.py camera:=false`
+- 관리 화면·RViz가 안 뜨고 `process has died` 가 나오면 `xhost +local:` 을 빠뜨린 것
+- 끄기: 각 터미널에서 Ctrl+C, 남은 컨테이너는 `docker compose down`
 
 도구와 시험:
 
@@ -34,8 +53,18 @@ docker compose run --rm store bash -c "cd src/store_robot && python3 -m pytest t
 docker compose exec store python3 /store_ws/lab_tests/grab_test.py onetake 0   # 마커 0번 잡기 시험 (store 실행 중)
 ```
 
-- `store_ws/src/store_robot`는 컨테이너에 그대로 연결되어 코드와 `config/`(티칭값, 카메라 보정값) 수정이 바로 반영된다.
-- DB, 보정 기준, 손-눈 보정 결과(`~/.ros`)는 `data/`에 남는다.
+호스트(저장소 폴더)와 컨테이너의 연결:
+
+| 호스트 폴더 | 컨테이너 안 | 호스트에서 고치면 |
+|---|---|---|
+| `store_ws/src/store_robot` (코드, `config/`, launch, 키오스크) | `/store_ws/src/store_robot` | 노드를 다시 켜면 바로 반영 (티칭값·카메라 보정값도 여기에 저장) |
+| `final_project/lab_tests` | `/store_ws/lab_tests` | 바로 반영 |
+| `data/` | `/root/.ros` | DB, 보정 기준, 손-눈 보정 결과가 남는 곳 |
+| `store_ws/src/store_robot_interfaces` (메시지 정의) | 이미지 안에 복사 | `docker compose build` 후 반영 |
+
+- 읽기·쓰기로 연결되어 있어 컨테이너에서 지운 파일은 호스트에서도 지워진다 (git에 있는 파일은 `git checkout` 으로 복구).
+- `setup.py` 에 실행 파일을 추가했거나 메시지를 바꿨을 때만 `docker compose build` 를 다시 한다 (마지막 단계만 다시 해서 3분 정도).
+- 두산 드라이버는 이미지 안에만 있다 (공식 코드, 수정하지 않음).
 - 이미지는 `DRCF_VER`별로 따로 만들어진다 (`humble-drcf2` 실습실 로봇, `humble-drcf3` 에뮬레이터).
 - 에뮬레이터 연습:
   ```bash
@@ -44,21 +73,26 @@ docker compose exec store python3 /store_ws/lab_tests/grab_test.py onetake 0   #
   DRCF_VER=3 ROBOT_IP=127.0.0.1 docker compose up driver
   DRCF_VER=3 docker compose run --rm store ros2 launch store_robot store_robot.launch.py camera:=false
   ```
-- 실습실 진행 순서는 `final_project/실습실_체크리스트_최종프로젝트.md`.
 
-## 도커 없이
+## 도커 없이 (Ubuntu 22.04 + ROS 2 Humble 설치된 PC)
 
 ```bash
 mkdir -p ~/store_ws/src && cp -r store_ws/src/* ~/store_ws/src/
 cd ~/store_ws/src && git clone -b humble https://github.com/doosan-robotics/doosan-robot2.git && git -C doosan-robot2 checkout 0e72958
-sudo apt install ros-humble-realsense2-camera
-cd ~/store_ws && colcon build --symlink-install --packages-up-to dsr_bringup2 dsr_controller2 dsr_description2 store_robot && source install/setup.bash
+cd ~/store_ws && sudo rosdep init 2>/dev/null; rosdep update
+rosdep install --from-paths src --ignore-src -y
+sudo apt install ros-humble-realsense2-camera libpoco-dev libyaml-cpp-dev
+pip3 install "numpy<2" opencv-python==4.11.0.86 PyQt6==6.12.1 scipy pyyaml
+colcon build --symlink-install --packages-up-to dsr_bringup2 dsr_controller2 dsr_description2 store_robot && source install/setup.bash
 ```
+
+이후 명령은 위의 `docker compose run --rm store` 를 빼고 그대로 쓴다. 정확한 패키지 목록은 `Dockerfile` 참고.
 
 
 ## 키오스크 (고객용 Windows PC)
 
-ROS 없이 같은 네트워크의 사장용 PC(TCP 21000)에 접속한다. Python 3.10~3.12, 저장소 전체를 받아 둔다.
+ROS 없이 같은 네트워크의 사장용 PC(TCP 21000)에 접속한다. Python 3.10 이상(python.org 설치본)과 저장소 전체(git clone 또는 GitHub의 Code → Download ZIP)를 준비한다.
+설치된 Python이 다른 버전이면 `py -3.10` 을 `py -3.12` 처럼 바꾼다. `--host` 는 사장용 PC의 `192.168.137.x` 주소(`ip -4 addr` 로 확인).
 
 ```powershell
 cd store_ws\src\store_robot\kiosk

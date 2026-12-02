@@ -9,5 +9,6 @@ __pycache__/
 *.pt
 *.db
 *.bak-*
-data/
+data/*
+!data/.gitkeep
 .venv/
