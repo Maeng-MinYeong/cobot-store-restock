@@ -1,9 +1,11 @@
-# kind: HOME, LOOK, PICK, PLACE
+# kind: HOME, LOOK, PICK, PICK_VISIBLE, PLACE
 # place: config/poses.yaml의 위치 이름 (S1~S4, BOX1~BOX4, DROP)
 # offset: 비전 보정값 (base 좌표, m)
 string kind
 string place
 geometry_msgs/Vector3 offset
+# 집을 상품 ID. -1이면 S는 해당 종류 중 하나, BOX와 DROP은 한 개의 대상만 허용한다.
+int32 marker_id -1
 ---
 bool success
 string message

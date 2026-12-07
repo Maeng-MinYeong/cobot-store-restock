@@ -1,45 +1,38 @@
-from store_robot.logic import EMPTY, MISPLACED, OK, UNKNOWN, case_ids, classify, plan_fixes, product_of
+from store_robot.logic import BOXES, case_ids, product_of
 from store_robot.store_db import StoreDB
 
 
-def test_classify():
-    assert classify('S1', [0]) == (OK, 0)
-    assert classify('S1', [3]) == (OK, 0)                # 케이스 0~3은 모두 상품0
-    assert classify('S1', [9]) == (MISPLACED, 2)         # 케이스 9 = 상품2
-    assert classify('S4', [15]) == (OK, 3)
-    assert classify('S2', [21]) == (EMPTY, -1)
-    assert classify('S2', [20]) == (UNKNOWN, -1)        # 다른 칸 마커만 보임
-    assert classify('S3', []) == (UNKNOWN, -1)
-    assert classify('S3', [0, 1]) == (UNKNOWN, -1)
-    assert classify('S3', [16]) == (UNKNOWN, -1)        # 쓰지 않는 ID
-    assert case_ids(2) == {8, 9, 10, 11} and product_of(20) == -1
+def test_home_uses_three_case_ids_per_product():
+    for pid, box in enumerate(BOXES):
+        ids = set(range(3 * pid, 3 * pid + 3))
+        assert case_ids(pid) == ids
+        for mid in ids:
+            assert product_of(mid) == pid
+    assert product_of(-1) == product_of(12) == -1
 
 
-def test_plan_move_return_swap_refill():
-    # MOVE 후 REFILL
-    st = {'S1': (MISPLACED, 1), 'S2': (EMPTY, -1), 'S3': (OK, 2), 'S4': (OK, 3)}
-    assert plan_fixes(st) == [('MOVE', 'S1', 'S2', 1), ('REFILL', 'BOX1', 'S1', 0)]
-    # 맞바뀜
-    st = {'S1': (OK, 0), 'S2': (OK, 1), 'S3': (MISPLACED, 3), 'S4': (MISPLACED, 2)}
-    assert plan_fixes(st) == [('MOVE', 'S3', 'DROP', 3), ('MOVE', 'S4', 'S3', 2), ('MOVE', 'DROP', 'S4', 3)]
-    # RETURN 후 REFILL
-    st = {'S1': (MISPLACED, 1), 'S2': (OK, 1), 'S3': (OK, 2), 'S4': (OK, 3)}
-    assert plan_fixes(st) == [('RETURN', 'S1', 'BOX2', 1), ('REFILL', 'BOX1', 'S1', 0)]
-    st = {'S1': (UNKNOWN, -1), 'S2': (OK, 1), 'S3': (OK, 2), 'S4': (OK, 3)}
-    assert plan_fixes(st) == []
-
-
-def test_db():
-    db = StoreDB(':memory:', [dict(id=0, name='a', price=1000, slot='S1', displayed=1, spare=2)])
-    assert db.sale('o1', 0, 1) == 'OK'
-    assert db.sale('o1', 0, 1) == 'DUP'
-    assert db.sale('o2', 0, 1) == 'OUT_OF_STOCK'
-    assert db.inventory()[0] == (0, 2)
-    db.record('REFILL', 'BOX1', 'S1', 0)
-    assert db.inventory()[0] == (1, 1)
-    db.record('REFILL', 'BOX1', 'S1', 0, result='FAIL')     # 실패는 재고 그대로
-    assert db.inventory()[0] == (1, 1)
-    db.record('RESTOCK', '', 'BOX1', 0, qty=3)
-    assert db.inventory()[0] == (1, 4)
-    assert db.sales_summary() == (1, 1000)
-    assert db.products() == {0: ('a', 1000)}
+def test_counts_are_absolute_and_checkout_does_not_double_count(tmp_path):
+    products = [dict(id=i, name=b, price=1000, slot=b, displayed=4, spare=4) for i, b in enumerate(BOXES)]
+    path = tmp_path / 'store.db'
+    db = StoreDB(path, products)
+    assert db.observed_inventory()[1] == (-1, -1)
+    db.observe('HOME', [3, 4])
+    for count in (3, 3, 2, 0):
+        db.observe('S2', [3, 4, 5][:count])
+        assert db.observed_inventory()[1] == (2, count)
+    db.observe('HOME', [])
+    db.observe('HOME', [3, 4])
+    db.record('REFILL', 'S2', 'BOX2', 1)
+    db.record('REFILL', 'S2', 'BOX2', 1, result='FAIL')
+    assert db.observed_inventory()[1] == (2, 0)
+    db.observe('HOME', [4])  # 손님이 3번을 들고 결제
+    assert db.sale('order1', 1, 1) == 'OK'
+    assert db.sale('order1', 1, 1) == 'DUP'
+    db.observe('HOME', [4])
+    assert db.observed_inventory()[1] == (1, 0)
+    db.observe('HOME', [])
+    db = StoreDB(path, products)
+    assert db.sale('order2', 1, 1) == 'OK'
+    assert db.sale('order3', 1, 1) == 'OUT_OF_STOCK'
+    assert db.observed_inventory()[1] == (0, 0)
+    assert db.sales_summary() == (2, 2000)

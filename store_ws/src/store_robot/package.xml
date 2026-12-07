@@ -11,9 +11,12 @@
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>message_filters</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>store_robot_interfaces</exec_depend>
   <exec_depend>dsr_msgs2</exec_depend>
+  <exec_depend>dsr_description2</exec_depend>
+  <exec_depend>python3-pykdl</exec_depend>
   <exec_depend>realsense2_camera</exec_depend>
   <test_depend>python3-pytest</test_depend>
   <export><build_type>ament_python</build_type></export>

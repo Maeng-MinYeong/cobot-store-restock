@@ -41,3 +41,9 @@ def test_add_scanned_no_double_pay():
     assert add_scanned(cart, scanned, [0]) == []
     assert add_scanned(cart, scanned, [1, 5]) == [0, 1]
     assert cart == {0: 2, 1: 1}
+
+
+def test_three_cases_per_product():
+    cart = {}
+    assert add_scanned(cart, set(), [2, 3, 5, 6, 8, 9, 11, 12, 20]) == [0, 1, 1, 2, 2, 3, 3]
+    assert cart == {0: 1, 1: 2, 2: 2, 3: 2}

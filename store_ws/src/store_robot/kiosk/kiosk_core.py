@@ -8,7 +8,7 @@ import cv2
 from kiosk_logic import CASES_PER_PRODUCT, PresenceFilter, ScanGate
 
 PORT = 21000
-CASE_IDS = range(4 * CASES_PER_PRODUCT)     # 케이스 마커 0~15
+CASE_IDS = range(4 * CASES_PER_PRODUCT)     # 케이스 마커 0~11
 SCAN_BOX = (0.3, 0.25, 0.7, 0.75)       # 스캔 영역 (화면 비율)
 
 

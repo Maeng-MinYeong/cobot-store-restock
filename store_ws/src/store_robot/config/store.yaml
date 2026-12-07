@@ -1,6 +1,6 @@
-# 상품 4종 x 케이스 4개, 케이스 마커 = id*4 ~ id*4+3
+# 상품 4종 x 케이스 3개, 케이스 마커 = id*3 ~ id*3+2
 products:
-  - {id: 0, name: 상품0, price: 1500, slot: S1, displayed: 1, spare: 3}
-  - {id: 1, name: 상품1, price: 1500, slot: S2, displayed: 1, spare: 3}
-  - {id: 2, name: 상품2, price: 1500, slot: S3, displayed: 1, spare: 3}
-  - {id: 3, name: 상품3, price: 1500, slot: S4, displayed: 1, spare: 3}
+  - {id: 0, name: 상품0, price: 1500, slot: BOX1, displayed: 1, spare: 2}
+  - {id: 1, name: 상품1, price: 1500, slot: BOX2, displayed: 1, spare: 2}
+  - {id: 2, name: 상품2, price: 1500, slot: BOX3, displayed: 1, spare: 2}
+  - {id: 3, name: 상품3, price: 1500, slot: BOX4, displayed: 1, spare: 2}

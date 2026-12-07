@@ -5,11 +5,11 @@ import socketserver
 import threading
 
 from std_msgs.msg import Bool
-from store_robot_interfaces.msg import Sale, SlotState, StoreState
-from store_robot_interfaces.srv import Record
+from store_robot_interfaces.msg import MarkerArray, Sale, SlotState, StoreState
+from store_robot_interfaces.srv import Record, Stock
 from rclpy.node import Node
 
-from store_robot.logic import SLOTS, UNKNOWN
+from store_robot.logic import BOXES, SLOTS, UNKNOWN
 from store_robot.ros_util import CB, spin
 from store_robot.store_db import StoreDB
 
@@ -22,12 +22,17 @@ class StoreServer(Node):
         self.declare_parameter('products', '[]')
         products = json.loads(self.get_parameter('products').value)
         self.db = StoreDB(self.get_parameter('db_path').value, products)
-        self.slot_status = {s: (UNKNOWN, -1) for s in SLOTS}
+        self.slot_status = {s: (UNKNOWN, -1) for s in BOXES}
         self.pub_person = self.create_publisher(Bool, '/store/person_present', 10)
         self.pub_sale = self.create_publisher(Sale, '/store/sale', 10)
         self.pub_state = self.create_publisher(StoreState, '/store/state', 10)
         self.create_service(Record, '/store/record', self.on_record, callback_group=CB)
+        self.create_service(Stock, '/store/patrol_stock', self.on_stock, callback_group=CB)
         self.create_subscription(StoreState, '/planner/slot_states', self.on_slots, 10)
+        self.last_frame = {}
+        for place in ['HOME', *SLOTS]:
+            self.create_subscription(MarkerArray, f'/inventory/observed/{place}',
+                                     lambda msg, p=place: self.on_observation(p, msg), 5)
         self.create_timer(1.0, self.publish_state)
         self.start_tcp(self.get_parameter('port').value)
 
@@ -65,6 +70,25 @@ class StoreServer(Node):
             pass
         return 'BAD_REQUEST'
 
+    def on_stock(self, req, res):
+        if req.previous or req.quantities:
+            res.success, res.message = False, '수량은 카메라가 자동으로 갱신합니다'
+        else:
+            res.quantities = [s for _, s in self.db.observed_inventory().values()]
+            res.success = True
+        return res
+
+    def on_observation(self, place, msg):
+        stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+        if stamp <= self.last_frame.get(place, 0):
+            return
+        try:
+            self.db.observe(place, [m.id for m in msg.markers])
+        except ValueError as exc:
+            self.get_logger().warning(str(exc))
+            return
+        self.last_frame[place] = stamp
+
     def on_record(self, req, res):
         try:
             self.db.record(req.event, req.src, req.dst, req.product_id, req.qty or 1, req.result, req.detail)
@@ -75,13 +99,14 @@ class StoreServer(Node):
 
     def on_slots(self, msg):
         for s in msg.slots:
-            self.slot_status[s.slot] = (s.status, s.product_id)
+            if s.slot in self.slot_status:
+                self.slot_status[s.slot] = (s.status, s.product_id)
 
     def publish_state(self):
-        inv = self.db.inventory()
+        inv = self.db.observed_inventory()
         msg = StoreState()
         msg.header.stamp = self.get_clock().now().to_msg()
-        for i, slot in enumerate(SLOTS):
+        for i, slot in enumerate(BOXES):
             status, pid = self.slot_status[slot]
             msg.slots.append(SlotState(slot=slot, status=status, product_id=pid, displayed=inv.get(i, (0, 0))[0]))
         prods = self.db.products()

@@ -1,4 +1,4 @@
-"""ArUco 마커 PDF (케이스 0~15, 칸 20~23, 검은 부분 30 mm)
+"""ArUco 마커 PDF (상품 케이스 0~11, 검은 부분 30 mm)
 
   python3 make_markers.py
 """
@@ -14,8 +14,7 @@ KOREAN_FONT = '/usr/share/fonts/truetype/nanum/NanumGothic.ttf'
 
 HERE = Path(__file__).resolve().parent
 MARKER_MM, MARGIN_MM = 30.0, 5.0
-CASES = [(i, f'상품{i // 4} 케이스 {i % 4 + 1} (S{i // 4 + 1})') for i in range(16)]
-SLOTS = [(20 + i, f'칸 S{i + 1} 바닥') for i in range(4)]
+CASES = [(i, f'상품{i // 3} 케이스 {i % 3 + 1} (S{i // 3 + 1})') for i in range(12)]
 
 
 def main():
@@ -31,10 +30,9 @@ def main():
     ax.text(105, 12, 'ArUco DICT_4X4_50  ·  검은 부분 30 mm  ·  실제 크기(100%)로 인쇄',
             ha='center', fontsize=10)
     cell = MARKER_MM + 2 * MARGIN_MM
-    items = CASES + SLOTS
     cols, gap_x, gap_y = 4, 8.0, 10.0
     x0 = (210 - cols * cell - (cols - 1) * gap_x) / 2
-    for k, (mid, label) in enumerate(items):
+    for k, (mid, label) in enumerate(CASES):
         r, c = divmod(k, cols)
         x, y = x0 + c * (cell + gap_x), 22 + r * (cell + gap_y)
         ax.add_patch(plt.Rectangle((x, y), cell, cell, fill=False, ls=(0, (2, 2)), lw=0.4, ec='0.6'))

@@ -1,0 +1,7 @@
+# S1~S4 상품 순서. 두 배열이 비어 있으면 현재 수량을 읽는다.
+int32[] previous
+int32[] quantities
+---
+bool success
+string message
+int32[] quantities

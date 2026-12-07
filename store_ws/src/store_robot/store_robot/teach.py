@@ -37,8 +37,8 @@ HEADER = """# 티칭 위치 (teach 도구가 저장. taught = 실제로 티칭�
 # look_j: 손목 카메라로 그 자리를 보는 관절 자세 [deg]
 # grip_x: 잡기·놓기 자세 [mm, deg ZYZ], 두산 base 기준 (펜던트 TCP 설정과 같게 유지)
 # approach_x: 없으면 grip_x 에서 공구축 반대로 approach_mm(기본 80) 물러난 자세로 계산 (적으면 그 값을 씀)
-#   BOX*: 눕힌 케이스 손잡이를 위에서 잡는 자세 (툴이 아래를 봄)
-#   S*  : 세운 케이스를 진열대 뒤쪽에서 수평으로 넣는 자세 (툴이 진열대를 봄, 박스 자세에서 90° 회전)
+#   BOX*: 진열 칸에 물건을 놓는 자세
+#   S*  : 재고 보기 자세에서 상품 마커와 정렬 깊이로 위에서 잡을 위치를 결정
 """
 JOG_VEL_J, JOG_VEL_L, GO_VEL_J, GO_VEL_L = 10.0, 20.0, 10.0, 30.0
 
@@ -169,10 +169,12 @@ class Teach(Node):
                 mid = int(a[3])
             elif a[2] == 'slot' and a[1] in SLOTS:
                 mid = SLOT_MARKER_BASE + SLOTS.index(a[1])
+            elif a[1] in SLOTS:
+                mid = SLOTS.index(a[1]) * CASES_PER_PRODUCT
             elif a[1].startswith('BOX'):
                 mid = (int(a[1][3:]) - 1) * CASES_PER_PRODUCT
             else:
-                return '케이스 마커 ID를 적어 주세요 (0~15, 같은 종류 아무거나)  예) ref S2 case 4'
+                return '케이스 마커 ID를 적어 주세요 (0~11, 같은 종류 아무거나)  예) ref S2 case 4'
             r = call(self, self.srv_clients, TeachRef, '/planner/teach_ref', timeout=120.0,
                      place=a[1], kind=a[2], marker_id=mid)
             return ('기준 저장: ' if r.success else '실패: ') + r.message

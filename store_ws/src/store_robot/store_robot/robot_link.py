@@ -2,18 +2,44 @@
 import threading
 import time
 
+import numpy as np
 import yaml
-from dsr_msgs2.srv import CheckMotion, MoveJoint, MoveLine, MoveStop, SetToolDigitalOutput
+from dsr_msgs2.srv import (ChangeOperationSpeed, CheckMotion, GetCurrentPosj, GetCurrentToolFlangePosx, GetRobotState,
+                           GetToolDigitalOutput, MoveJoint, MoveLine, MoveStop, SetToolDigitalOutput)
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.node import Node
+from std_msgs.msg import Bool
 from store_robot_interfaces.action import RobotTask
 
-from store_robot.handeye_math import approach_of
+from store_robot.grasp_path import GraspPath
+from store_robot.handeye_math import T_to_posx, approach_of, posx_to_T, rot_deg
+from store_robot.logic import BOXES, SLOTS, MissedGrasp, case_ids, product_of
+from store_robot.restock_vision import BITE_M, CLEAR_M, OBSERVE_Z_M, TIP_M, RestockCamera, handle_flange, vertical_flange
 from store_robot.ros_util import CB, call, spin
+
+LINE_MM = 3.0
+LINE_DEG = 1.5
+CORRECTION_STEP_MM = 50.0
 
 
 class Canceled(Exception):
     pass
+
+
+def station_grasp(places, source, marker, limit):
+    place = places[source]
+    nominal = posx_to_T(place['grip_x'])
+    grip = handle_flange(marker, nominal, nominal[:3, 2], BITE_M)
+    delta = grip[:3, 3] - nominal[:3, 3]
+    if np.max(np.abs(delta)) > limit:
+        raise RuntimeError(f'{source} 손잡이 위치가 집기 범위 밖: {np.round(delta * 1000, 1)} mm')
+    if source in BOXES:
+        # 칸 경계를 넘어 옆 칸 또는 다른 층의 손잡이를 집지 않는다.
+        nearest = min(BOXES, key=lambda box: np.linalg.norm(grip[:3, 3] - np.array(places[box]['grip_x'][:3])/1000))
+        if nearest != source:
+            raise RuntimeError(f'{source} 대상이 {nearest} 위치에서 보임')
+    approach = grip @ np.linalg.inv(nominal) @ posx_to_T(place['approach_x'])
+    return T_to_posx(approach), T_to_posx(grip)
 
 
 class RobotLink(Node):
@@ -23,6 +49,11 @@ class RobotLink(Node):
         self.declare_parameter('robot_ns', '/dsr01')
         self.declare_parameter('vel_j', 30.0)
         self.declare_parameter('vel_l', 80.0)
+        self.speed_percent = self.declare_parameter('operation_speed_percent', 60).value
+        if not 1 <= self.speed_percent <= 100:
+            raise ValueError('운전 속도 비율은 1~100%')
+        self.speed_applied = False
+        self.grasp_path = GraspPath()
         self.ns = self.get_parameter('robot_ns').value
         with open(self.get_parameter('poses_file').value, encoding='utf-8') as f:
             cfg = yaml.safe_load(f)
@@ -31,12 +62,13 @@ class RobotLink(Node):
         for v in self.places.values():   # approach_x 가 없으면 grip_x 에서 approach_mm(기본 80) 물러난 자세
             v['approach_x'] = approach_of(v, cfg.get('approach_mm', 80))
         self.grip = cfg['gripper']
-        # 열린 상태에서 다시 열기를 보내면 팔 전원이 꺼짐
-        self.grip_closed = self.grip.get('initial', 'open') == 'closed'
+        self.camera = RestockCamera(self)
         self.max_offset = cfg.get('max_offset_m', 0.03)
         self.srv_clients = {}
         self.goal = None
         self.busy = threading.Lock()
+        self.safety_sample = (True, 0.0)
+        self.create_subscription(Bool, '/safety/hold', self.on_hold, 10)
         ActionServer(self, RobotTask, '/robot/task', self.execute, callback_group=CB,
                      goal_callback=self.on_goal, cancel_callback=lambda _g: CancelResponse.ACCEPT)
         self.get_logger().info(f'위치 {len(self.places)}개: {", ".join(self.places)}')
@@ -52,6 +84,34 @@ class RobotLink(Node):
             return GoalResponse.ACCEPT
         self.get_logger().warn(f'실행 중이라 거절: {req.kind} {req.place}')
         return GoalResponse.REJECT
+
+    def on_hold(self, msg):
+        self.safety_sample = (msg.data, time.monotonic())
+
+    def wait_correction_ready(self):
+        moving_since = None
+        while True:
+            if self.goal is not None and self.goal.is_cancel_requested:
+                raise Canceled()
+            hold, stamp = self.safety_sample
+            if time.monotonic() - stamp > 2.0:
+                raise RuntimeError('위치 재확인 중 안전 신호 수신 끊김')
+            if not hold:
+                self.wait_motion()
+                state = self.srv(GetRobotState, '/system/get_robot_state').robot_state
+                hold, stamp = self.safety_sample
+                if not hold and time.monotonic() - stamp <= 2.0:
+                    if state == 1:  # STANDBY
+                        return
+                    if state != 2:  # MOVING이면 완료 신호를 다시 확인한다.
+                        raise RuntimeError(f'위치 재확인 중 로봇 상태 {state}')
+                    if moving_since is None:
+                        moving_since = time.monotonic()
+                    elif time.monotonic() - moving_since > 5.:
+                        raise RuntimeError('직선 보정 전 이동 완료 신호 불일치')
+            else:
+                moving_since = None
+            time.sleep(.1)
 
     def srv(self, srv_type, name, **kw):
         if self.goal is not None and self.goal.is_cancel_requested:
@@ -73,29 +133,151 @@ class RobotLink(Node):
                 raise RuntimeError('이동 완료 대기 시간 초과')
             time.sleep(0.05)
 
+    def joint_angles(self):
+        return np.array(self.srv(GetCurrentPosj, '/aux_control/get_current_posj').pos)
+
+    def flange(self):
+        pos = self.srv(GetCurrentToolFlangePosx, '/aux_control/get_current_tool_flange_posx', ref=0).pos
+        if not any(pos) or not np.all(np.isfinite(pos)):
+            raise RuntimeError('플랜지 자세 조회 실패')
+        return posx_to_T(pos)
+
     def movej(self, j):
+        if np.max(np.abs(self.joint_angles() - j)) < .2 and self.srv(CheckMotion, '/motion/check_motion').status == 0:
+            return
         v = float(self.get_parameter('vel_j').value)
         self.srv(MoveJoint, '/motion/move_joint', pos=[float(x) for x in j], vel=v, acc=v, sync_type=1)
         self.wait_motion()
+        if np.max(np.abs(self.joint_angles() - j)) > 1.:
+            raise RuntimeError('관절 목표에 도착하지 않음')
 
     def movel(self, x, offset=(0.0, 0.0, 0.0)):
         v = float(self.get_parameter('vel_l').value)
         pos = [float(a) for a in x]
         for i in range(3):
             pos[i] += offset[i] * 1000.0          # m -> mm
-        self.srv(MoveLine, '/motion/move_line', pos=pos, vel=[v, 30.0], acc=[v, 30.0], sync_type=1)
+        target = posx_to_T(pos)
+        start_mm = self.flange()[:3, 3] * 1000
+        self.line_command(pos, v)
         self.wait_motion()
+        actual = self.flange()
+        if (np.linalg.norm(target[:3, 3] - actual[:3, 3]) * 1000 <= LINE_MM
+                and rot_deg(actual[:3, :3].T @ target[:3, :3]) <= LINE_DEG):
+            return
+
+        # 드라이버의 플랜지 위치는 모니터링 캐시다. IDLE 직후에는 한 번 더 읽는다.
+        goal_mm = np.array(pos[:3])
+        route = goal_mm - start_mm
+        route_sq = float(route @ route)
+        previous = None
+        attempts = 0
+        while True:
+            self.wait_correction_ready()
+            actual = self.flange()
+            current = actual[:3, 3] * 1000
+            remaining = goal_mm - current
+            mm = np.linalg.norm(remaining)
+            deg = rot_deg(actual[:3, :3].T @ target[:3, :3])
+            if mm <= LINE_MM and deg <= LINE_DEG:
+                return
+            detail = f'현재 {current.round(1).tolist()} → 목표 {goal_mm.round(1).tolist()} mm · 잔여 {mm:.2f} mm, {deg:.2f}°'
+            along = np.clip((current - start_mm) @ route / route_sq, 0., 1.) if route_sq else 0.
+            if deg > LINE_DEG or np.linalg.norm(current - (start_mm + along * route)) > LINE_MM:
+                raise RuntimeError(f'직선 경로 또는 방향 이탈 · {detail}')
+            if previous is None:
+                max_attempts = int(np.ceil(mm / CORRECTION_STEP_MM)) + 1
+            elif previous - mm < 1.0 or attempts >= max_attempts:
+                raise RuntimeError(f'직선 위치 보정 후 미도달 · {detail}')
+            # 베이스 절대좌표로 보내므로 피드백이 늦어도 최종 목표를 넘어 밀지 않는다.
+            waypoint = current + remaining * min(1., CORRECTION_STEP_MM / mm)
+            attempts += 1
+            self.stage(f'직선 위치 보정 {attempts}회 · {detail}')
+            self.line_command([*waypoint.tolist(), *pos[3:]], v)
+            previous = mm
+
+    def line_command(self, pos, velocity):
+        self.srv(MoveLine, '/motion/move_line', pos=pos, vel=[velocity, 30.0],
+                 acc=[velocity, 30.0], mode=0, ref=0, sync_type=1)
 
     def gripper(self, close):
-        if close == self.grip_closed:
-            self.get_logger().info(f'그리퍼 이미 {"닫힘" if close else "열림"} -> 명령 생략')
+        def outputs():
+            return tuple(self.srv(GetToolDigitalOutput, '/io/get_tool_digital_output', index=i).value for i in (1, 2))
+
+        target = (1, 0) if close else (0, 1)
+        current = outputs()
+        if current == target:
             return
-        self.srv(SetToolDigitalOutput, '/io/set_tool_digital_output', index=1, value=0)
-        self.srv(SetToolDigitalOutput, '/io/set_tool_digital_output', index=2, value=0)
-        time.sleep(0.2)
-        self.srv(SetToolDigitalOutput, '/io/set_tool_digital_output', index=1 if close else 2, value=1)
+        if current not in ((0, 1), (1, 0)):
+            raise RuntimeError(f'그리퍼 열림·닫힘 상태 확인 필요: {current}')
+        # 같은 열기 출력을 반복하면 로봇이 SAFE_OFF에 들어간다.
+        self.srv(SetToolDigitalOutput, '/io/set_tool_digital_output', index=current.index(1)+1, value=0)
+        time.sleep(.2)
+        self.srv(SetToolDigitalOutput, '/io/set_tool_digital_output', index=target.index(1)+1, value=1)
         time.sleep(self.grip['settle_s'])
-        self.grip_closed = close
+        if outputs() != target:
+            raise RuntimeError('그리퍼 출력 변경 미확인')
+
+    def pick_visible(self, source, marker_id=-1):
+        if source not in SLOTS:
+            raise RuntimeError(f'재고 위치가 아님: {source}')
+        ids = case_ids(SLOTS.index(source))
+        if marker_id != -1:
+            if marker_id not in ids:
+                raise RuntimeError(f'{source}에서 집을 수 없는 마커 {marker_id}번')
+            ids = {marker_id}
+        flange = self.flange()
+        mid, coarse = self.camera.handle(flange, ids, close_view=False)
+        # 원거리에서는 깊이로 관측 위치만 정하고, 집기 전에 동일 ID를 가까이서 다시 측정한다.
+        view_z = max(OBSERVE_Z_M, coarse[2, 3] + TIP_M + .14)
+        view = vertical_flange(coarse, flange, view_z - TIP_M)
+        self.stage(f'{source} 마커 {mid} 가까이 보기')
+        self.movel(T_to_posx(view))
+        flange = self.flange()
+        _, marker = self.camera.handle(flange, {mid}, close_view=True)
+        if np.linalg.norm(marker[:3, 3] - coarse[:3, 3]) > .04:
+            raise RuntimeError('재측정한 손잡이 위치가 40mm 이상 달라짐')
+        top = marker[2, 3]
+        target = vertical_flange(marker, flange, top + CLEAR_M)
+        self.stage(f'마커 {mid} 손잡이 위 접근')
+        self.movel(T_to_posx(target))
+        self.gripper(False)
+        target[2, 3] = top + TIP_M - BITE_M
+        self.movel(T_to_posx(target))
+        self.gripper(True)
+        self.stage(f'마커 {mid} 들기')
+        target[2, 3] += CLEAR_M
+        self.movel(T_to_posx(target))
+        target[2, 3] = view_z
+        self.movel(T_to_posx(target))
+        return mid
+
+    def pick_station(self, source, marker_id):
+        if source not in BOXES and source != 'DROP':
+            raise RuntimeError(f'진열 칸 또는 DROP이 아님: {source}')
+        if marker_id != -1 and product_of(marker_id) < 0:
+            raise RuntimeError(f'상품 마커 번호 오류: {marker_id}')
+        place = self.places[source]
+        self.movej(place['look_j'])
+        nominal = posx_to_T(place['grip_x'])
+        ids = {marker_id} if marker_id != -1 else set().union(*(case_ids(i) for i in range(len(SLOTS))))
+        flange = self.flange()
+        mid, marker = self.camera.handle(flange, ids, close_view=False, outward=-nominal[:3, 2],
+                                         drop=(source == 'DROP'), unique=True)
+        limit = place.get('pick_max_offset_m', place.get('max_offset_m', self.max_offset))
+        approach, grip = station_grasp(self.places, source, marker, limit)
+        if source == 'BOX4':
+            approach, grip = self.grasp_path.choose(self.joint_angles(), flange, approach, grip)
+        self.stage(f'{source} 마커 {mid} 비전 접근')
+        self.movel(approach)
+        self.gripper(False)
+        self.stage(f'{source} 마커 {mid} 측정 위치에서 잡기')
+        self.movel(grip)
+        self.gripper(True)
+        self.movel(approach)
+        self.movej(place['look_j'])
+        if self.camera.still_at_source(self.flange(), mid, marker[:3, 3], -nominal[:3, 2], drop=(source == 'DROP')):
+            raise MissedGrasp(f'{source}에 마커 {mid}번이 그대로 보임')
+        return mid
 
     def execute(self, goal):
         self.goal = goal
@@ -106,6 +288,11 @@ class RobotLink(Node):
             limit = self.places.get(g.place, {}).get('max_offset_m', self.max_offset)
             if max(abs(v) for v in off) > limit:
                 raise RuntimeError(f'보정값 {off}가 허용 범위 ±{limit} m 초과')
+            if self.srv(GetRobotState, '/system/get_robot_state').robot_state != 1:
+                raise RuntimeError('로봇이 대기 상태가 아님')
+            if not self.speed_applied:
+                self.srv(ChangeOperationSpeed, '/motion/change_operation_speed', speed=self.speed_percent)
+                self.speed_applied = True
             if g.kind == 'HOME':
                 self.stage('대기 자세')
                 self.movej(self.home_j)
@@ -114,22 +301,31 @@ class RobotLink(Node):
             elif g.kind == 'LOOK':
                 self.stage(f'{g.place} 보기')
                 self.movej(self.places[g.place]['look_j'])
-            elif g.kind in ('PICK', 'PLACE'):
+            elif g.kind in ('PICK', 'PICK_VISIBLE'):
+                if any(off):
+                    raise RuntimeError('비전 집기에는 별도의 고정 offset을 적용할 수 없음')
+                if g.place in SLOTS:
+                    marker = self.pick_visible(g.place, g.marker_id)
+                else:
+                    marker = self.pick_station(g.place, g.marker_id)
+                result.message = str(marker)
+            elif g.kind == 'PLACE':
                 p = self.places[g.place]
-                pick = g.kind == 'PICK'
                 self.stage(f'{g.place} 접근')
                 self.movel(p['approach_x'], off)
-                if pick:
-                    self.gripper(False)
-                self.stage(f'{g.place} {"잡기" if pick else "놓기"}')
+                self.stage(f'{g.place} 놓기')
                 self.movel(p['grip_x'], off)
-                self.gripper(pick)
+                self.gripper(False)
                 self.stage(f'{g.place} 빠지기')
                 self.movel(p['approach_x'], off)
             else:
                 raise RuntimeError(f'모르는 작업: {g.kind}')
             goal.succeed()
             result.success = True
+        except MissedGrasp as exc:
+            self.get_logger().warn(str(exc))
+            goal.abort()
+            result.message = MissedGrasp.action_message
         except Canceled:
             self.halt()
             goal.canceled()

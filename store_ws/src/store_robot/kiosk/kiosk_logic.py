@@ -25,14 +25,14 @@ class ScanGate:
         return added
 
 
-CASES_PER_PRODUCT = 4
+CASES_PER_PRODUCT = 3
 
 
 def add_scanned(cart, scanned, case_ids):
     """같은 주문에서 같은 케이스는 한 번만 담음"""
     added = []
     for i in case_ids:
-        if i in scanned:
+        if not 0 <= i < 4 * CASES_PER_PRODUCT or i in scanned:
             continue
         scanned.add(i)
         p = i // CASES_PER_PRODUCT
