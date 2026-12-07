@@ -401,11 +401,16 @@ def test_measured_grasp_tracks_shift_and_turn_and_retracts(source, mid):
     shift = .033 * nominal[:3, 0] + .012 * nominal[:3, 1]
     marker[:3, 3] += shift + axis * (TIP_M - BITE_M)
     robot = Mock(places=places, max_offset=.03)
-    robot.grasp_path.choose.side_effect = lambda joints, flange, approach, grip: (approach, grip)
+    upper = source in ('BOX3', 'BOX4')
+    retreat = place['grip_x'].copy()
+    retreat[1] -= 400.
+    robot.grasp_path.choose.side_effect = lambda box, joints, flange, a, g: (a, g, retreat)
     robot.camera.handle.return_value = mid, marker
     robot.camera.still_at_source.return_value = False
     assert RobotLink.pick_station(robot, source, mid) == mid
-    assert robot.grasp_path.choose.called == (source == 'BOX4')
+    assert robot.grasp_path.choose.called == upper
+    assert robot.movej.call_count == (1 if upper else 2)
+    assert robot.camera.still_at_source.call_args.kwargs['require_source_in_view'] == upper
     _, ids = robot.camera.handle.call_args.args
     assert ids == {mid}
     assert robot.camera.handle.call_args.kwargs['drop'] is (source == 'DROP')
@@ -414,7 +419,7 @@ def test_measured_grasp_tracks_shift_and_turn_and_retracts(source, mid):
     assert np.allclose(grasp[:3, 3], nominal[:3, 3] + shift)
     assert np.allclose(grasp[:3, :3], turn @ nominal[:3, :3])
     assert np.allclose(before[:3, 3], grasp[:3, 3] - .08 * axis)
-    assert np.allclose(before, after)
+    assert np.allclose(posx_to_T(retreat) if upper else before, after)
     assert [c.args for c in robot.gripper.call_args_list] == [(False,), (True,)]
 
 
@@ -493,31 +498,59 @@ def test_stop_finishes_only_committed_transfer_then_returns_home(tmp_path, stop_
         sim.record.assert_not_called()
 
 
-def test_box4_path_uses_m0609_and_preserves_grasp_center():
+@pytest.mark.parametrize('source,controller_pose', [
+    ('BOX3', [155.3547, 96.3877, 754.2995, 88.8826, 91.8124, -90.1080]),
+    ('BOX4', [-265.453, 73.494, 741.270, 90.8144, 89.2721, -88.4620]),
+])
+def test_upper_shelf_model_matches_controller_and_checks_entire_retreat(source, controller_pose):
     from pathlib import Path
-    import PyKDL as kdl
     import yaml
-    from store_robot.grasp_path import GraspPath
+    from store_robot.grasp_path import GraspPath, ModelPoseMismatch
     from store_robot.handeye_math import approach_of, posx_to_T
-    place = yaml.safe_load((Path(__file__).resolve().parents[1] / 'config/poses.yaml').read_text())['places']['BOX4']
-    model = GraspPath()
-    q = kdl.JntArray(6)
-    for i, deg in enumerate(place['look_j']):
-        q[i] = np.radians(deg)
-    pose = kdl.Frame()
-    model.fk.JntToCart(q, pose)
-    flange = np.eye(4)
-    flange[:3, :3] = [[pose.M[i, j] for j in range(3)] for i in range(3)]
-    flange[:3, 3] = list(pose.p)
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / 'config/poses.yaml').read_text())
+    place = cfg['places'][source]
+    model = GraspPath(cfg['model_base_z_mm'])
+    flange = posx_to_T(controller_pose)
     target = {'grip_x': list(place['grip_x'])}
     target['grip_x'][1] -= 30.
     approach = approach_of(target, 80)
-    selected = model.choose(place['look_j'], flange, approach, target['grip_x'])
-    for actual, expected in zip(selected, (approach, target['grip_x'])):
-        assert np.allclose(posx_to_T(actual)[:3, 2:], posx_to_T(expected)[:3, 2:])
+    selected = model.choose(source, place['look_j'], flange, approach, target['grip_x'])
+    before, grasp, end = map(posx_to_T, selected)
+    for actual, expected in zip((before, grasp), (approach, target['grip_x'])):
+        assert np.allclose(actual[:3, 2:], posx_to_T(expected)[:3, 2:])
+    axis = before[:3, 3] - grasp[:3, 3]
+    axis /= np.linalg.norm(axis)
+    distance = axis @ (flange[:3, 3] - grasp[:3, 3])
+    assert .34 < distance < .40
+    assert np.allclose(end[:3, 3], grasp[:3, 3] + distance * axis)
+    assert np.allclose(end[:3, :3], grasp[:3, :3])
+    with pytest.raises(ModelPoseMismatch, match='mm'):
+        GraspPath(0.).choose(source, place['look_j'], flange, approach, target['grip_x'])
     target['grip_x'][1] += 1000
     with pytest.raises(RuntimeError, match='집기 보류'):
-        model.choose(place['look_j'], flange, approach_of(target, 80), target['grip_x'])
+        model.choose(source, place['look_j'], flange, approach_of(target, 80), target['grip_x'])
+
+
+def test_upper_grasp_rechecks_mismatched_feedback_before_moving():
+    from pathlib import Path
+    import yaml
+    from store_robot.grasp_path import ModelPoseMismatch
+    from store_robot.handeye_math import approach_of, posx_to_T
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / 'config/poses.yaml').read_text())
+    places = cfg['places']
+    p = places['BOX4']
+    p['approach_x'] = approach_of(p, cfg['approach_mm'])
+    marker = posx_to_T(p['grip_x'])
+    marker[:3, 3] += marker[:3, 2] * (TIP_M - BITE_M)
+    robot = Mock(places=places, max_offset=.03)
+    robot.camera.handle.return_value = 0, marker
+    robot.grasp_path.choose.side_effect = ModelPoseMismatch('35 mm')
+    with pytest.raises(ModelPoseMismatch):
+        RobotLink.pick_station(robot, 'BOX4', 0)
+    assert robot.grasp_path.choose.call_count == robot.camera.handle.call_count == 2
+    robot.wait_correction_ready.assert_called_once()
+    robot.gripper.assert_not_called()
+    robot.movel.assert_not_called()
 
 
 def test_first_robot_action_applies_percentage_before_moving():

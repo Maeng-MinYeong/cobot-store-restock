@@ -11,7 +11,7 @@ from rclpy.node import Node
 from std_msgs.msg import Bool
 from store_robot_interfaces.action import RobotTask
 
-from store_robot.grasp_path import GraspPath
+from store_robot.grasp_path import GraspPath, ModelPoseMismatch
 from store_robot.handeye_math import T_to_posx, approach_of, posx_to_T, rot_deg
 from store_robot.logic import BOXES, SLOTS, MissedGrasp, case_ids, product_of
 from store_robot.restock_vision import BITE_M, CLEAR_M, OBSERVE_Z_M, TIP_M, RestockCamera, handle_flange, vertical_flange
@@ -53,10 +53,10 @@ class RobotLink(Node):
         if not 1 <= self.speed_percent <= 100:
             raise ValueError('운전 속도 비율은 1~100%')
         self.speed_applied = False
-        self.grasp_path = GraspPath()
         self.ns = self.get_parameter('robot_ns').value
         with open(self.get_parameter('poses_file').value, encoding='utf-8') as f:
             cfg = yaml.safe_load(f)
+        self.grasp_path = GraspPath(cfg.get('model_base_z_mm', 0.))
         self.home_j = cfg['home_j']
         self.places = cfg['places']
         for v in self.places.values():   # approach_x 가 없으면 grip_x 에서 approach_mm(기본 80) 물러난 자세
@@ -260,22 +260,38 @@ class RobotLink(Node):
         self.movej(place['look_j'])
         nominal = posx_to_T(place['grip_x'])
         ids = {marker_id} if marker_id != -1 else set().union(*(case_ids(i) for i in range(len(SLOTS))))
-        flange = self.flange()
-        mid, marker = self.camera.handle(flange, ids, close_view=False, outward=-nominal[:3, 2],
-                                         drop=(source == 'DROP'), unique=True)
+        upper = source in ('BOX3', 'BOX4')
         limit = place.get('pick_max_offset_m', place.get('max_offset_m', self.max_offset))
-        approach, grip = station_grasp(self.places, source, marker, limit)
-        if source == 'BOX4':
-            approach, grip = self.grasp_path.choose(self.joint_angles(), flange, approach, grip)
+        for attempt in (1, 2):
+            flange = self.flange()
+            mid, marker = self.camera.handle(flange, ids, close_view=False, outward=-nominal[:3, 2],
+                                             drop=(source == 'DROP'), unique=True)
+            approach, grip = station_grasp(self.places, source, marker, limit)
+            if not upper:
+                retreat = approach
+                break
+            try:
+                approach, grip, retreat = self.grasp_path.choose(source, self.joint_angles(), flange, approach, grip)
+                break
+            except ModelPoseMismatch as exc:
+                if attempt == 2:
+                    raise
+                ids = {mid}
+                self.stage(f'{exc} · 정지 상태에서 관절·플랜지·마커 재측정')
+                self.wait_correction_ready()
         self.stage(f'{source} 마커 {mid} 비전 접근')
         self.movel(approach)
         self.gripper(False)
         self.stage(f'{source} 마커 {mid} 측정 위치에서 잡기')
         self.movel(grip)
         self.gripper(True)
-        self.movel(approach)
-        self.movej(place['look_j'])
-        if self.camera.still_at_source(self.flange(), mid, marker[:3, 3], -nominal[:3, 2], drop=(source == 'DROP')):
+        if upper:
+            self.stage(f'{source} 마커 {mid} 직선으로 빼기')
+        self.movel(retreat)
+        if not upper:
+            self.movej(place['look_j'])
+        if self.camera.still_at_source(self.flange(), mid, marker[:3, 3], -nominal[:3, 2],
+                                       drop=(source == 'DROP'), require_source_in_view=upper):
             raise MissedGrasp(f'{source}에 마커 {mid}번이 그대로 보임')
         return mid
 

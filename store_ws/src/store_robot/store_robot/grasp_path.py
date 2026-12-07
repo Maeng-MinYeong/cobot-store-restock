@@ -1,4 +1,4 @@
-"""M0609의 현재 관절 자세에서 BOX4 손잡이까지 직선 보간한 경로를 검사한다."""
+"""M0609 상단 판매대의 진입·집기·직선 후퇴 경로를 제어기 BASE에서 검사한다."""
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -13,11 +13,17 @@ def frame(transform):
     return kdl.Frame(kdl.Rotation(*transform[:3, :3].flatten()), kdl.Vector(*transform[:3, 3]))
 
 
+class ModelPoseMismatch(RuntimeError):
+    """같은 시점의 제어기 플랜지 위치와 모델의 관절 FK가 일치하지 않는다."""
+
+
 class GraspPath:
-    def __init__(self):
+    def __init__(self, base_z_mm):
         path = Path(get_package_share_directory('dsr_description2')) / 'urdf/m0609.urdf'
         model = ET.parse(path)
         self.chain = kdl.Chain()
+        self.chain.addSegment(kdl.Segment(kdl.Joint(kdl.Joint.Fixed),
+                                          kdl.Frame(kdl.Vector(0., 0., base_z_mm / 1000))))
         limits = []
         for i in range(1, 7):
             joint = model.find(f".//joint[@name='joint_{i}']")
@@ -60,25 +66,39 @@ class GraspPath:
             start = target
         return round(np.degrees(clearance)), -travel
 
-    def choose(self, joint_deg, flange, approach, grip):
+    def choose(self, source, joint_deg, flange, approach, grip):
         joints = np.radians(joint_deg)
         q = kdl.JntArray(6)
         for i, angle in enumerate(joints):
             q[i] = angle
         modeled = kdl.Frame()
-        self.fk.JntToCart(q, modeled)
+        if self.fk.JntToCart(q, modeled) < 0:
+            raise RuntimeError(f'{source} 순기구학 계산 실패')
         start = frame(flange)
         error = kdl.diff(start, modeled)
-        if error.vel.Norm() > .003 or error.rot.Norm() > np.radians(1.5):
-            raise RuntimeError('BOX4 경로 검사 · 현재 플랜지와 M0609 모델 자세 불일치')
+        mm, deg = error.vel.Norm() * 1000, np.degrees(error.rot.Norm())
+        if mm > 3. or deg > 1.5:
+            raise ModelPoseMismatch(f'{source} 플랜지와 M0609 모델 자세 불일치 · {mm:.2f} mm, {deg:.2f}°')
+        approach, grip = posx_to_T(approach), posx_to_T(grip)
+        axis = approach[:3, 3] - grip[:3, 3]
+        length = np.linalg.norm(axis)
+        if length < .001:
+            raise RuntimeError(f'{source} 직선 후퇴 방향을 결정할 수 없음')
+        axis /= length
+        # 보기 자세와 같은 전후 깊이까지 집기 직선을 연장한다. 손목 각도와 옆 좌표를 유지한다.
+        distance = (flange[:3, 3] - grip[:3, 3]) @ axis
+        if distance < length:
+            raise RuntimeError(f'{source} 보기 위치가 접근점보다 안쪽임 · 직선 후퇴 경로 확인 필요')
+        retreat = grip.copy()
+        retreat[:3, 3] += axis * distance
         best, selected = None, None
-        for angle in (0, 90, -90, 180):
+        for angle in ((0, 90, -90, 180) if source == 'BOX4' else (0,)):
             roll = posx_to_T([0., 0., 0., angle, 0., 0.])
-            poses = [posx_to_T(p) @ roll for p in (approach, grip)]
+            poses = [p @ roll for p in (approach, grip, retreat)]
             score = self.score(joints, start, [frame(p) for p in poses])
             if score is not None and (best is None or score > best):
                 best = score
                 selected = tuple(T_to_posx(p) for p in poses)
         if selected is None:
-            raise RuntimeError('BOX4 직선 접근 가능한 손목 자세 없음 · 집기 보류')
+            raise RuntimeError(f'{source} 진입·집기·직선 후퇴 가능한 손목 자세 없음 · 집기 보류')
         return selected

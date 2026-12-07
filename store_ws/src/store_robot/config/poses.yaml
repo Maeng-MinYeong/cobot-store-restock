@@ -5,6 +5,8 @@
 #   BOX*: 진열 칸에 물건을 놓는 자세
 #   S*  : 재고 보기 자세에서 상품 마커와 정렬 깊이로 위에서 잡을 위치를 결정
 home_j: [90.0, -72.0, 85.0, 0.0, 80.0, -90.0]
+# M0609 제어기 BASE 기준 높이 - 배포 URDF 기준 높이. 제어기 FK 6자세 대조값.
+model_base_z_mm: 35.0
 approach_mm: 80
 max_offset_m: 0.03
 gripper: {settle_s: 1.0, initial: open}

@@ -99,10 +99,21 @@ class RestockCamera:
             camera = flange @ make_T([t.x, t.y, t.z], [q.x, q.y, q.z, q.w])
             yield camera, np.array(info.k).reshape(3, 3), self.bridge.imgmsg_to_cv2(depth), markers.markers
 
-    def still_at_source(self, flange, mid, original_xyz, outward, drop=False):
-        """보기 자세로 빠진 뒤 같은 손잡이가 원래 위치 4 cm 이내에 세 프레임 연속 보이는가."""
+    def still_at_source(self, flange, mid, original_xyz, outward, drop=False, require_source_in_view=False):
+        """후퇴한 위치에서 같은 손잡이가 원래 위치 4 cm 이내에 세 프레임 연속 보이는가."""
         consecutive = 0
+        views = 0
         for camera, K, depth, markers in self.frames(flange, count=5, drop=drop):
+            if require_source_in_view:
+                original = camera[:3, :3].T @ (original_xyz - camera[:3, 3])
+                if original[2] <= 0:
+                    consecutive = 0
+                    continue
+                u, v = project(K, original)
+                if not (3 <= u < depth.shape[1] - 3 and 3 <= v < depth.shape[0] - 3):
+                    consecutive = 0
+                    continue
+                views += 1
             target = [m for m in markers if m.id == mid]
             if len(target) > 1 or (drop and len(markers) > 1):
                 raise RuntimeError('집기 확인 영상에서 대상 마커를 구분할 수 없음')
@@ -113,6 +124,8 @@ class RestockCamera:
                     return True
             else:
                 consecutive = 0
+        if require_source_in_view and views < 3:
+            raise RuntimeError(f'직선 후퇴 후 {mid}번 출발 위치가 카메라 시야에서 확인되지 않음')
         return False
 
     def handle(self, flange, ids, *, close_view, outward=(0., 0., 1.), drop=False, unique=False):
