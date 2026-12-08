@@ -19,8 +19,11 @@ from store_robot.restock_vision import BITE_M, CLEAR_M, OBSERVE_Z_M, TIP_M, Rest
 from store_robot.ros_util import CB, call, spin
 
 LINE_MM = 3.0
+GRIP_ARRIVAL_MM = 5.0
 LINE_DEG = 1.5
 CORRECTION_STEP_MM = 50.0
+JOINT_ARRIVAL_DEG = 1.0
+JOINT_RETRY_DEG = 3.0
 
 
 class Canceled(Exception):
@@ -48,9 +51,9 @@ class RobotLink(Node):
         super().__init__('robot_link')
         self.declare_parameter('poses_file', '')
         self.declare_parameter('robot_ns', '/dsr01')
-        self.declare_parameter('vel_j', 45.0)
-        self.declare_parameter('vel_l', 80.0)
-        self.speed_percent = self.declare_parameter('operation_speed_percent', 60).value
+        self.declare_parameter('vel_j', 55.0)
+        self.declare_parameter('vel_l', 90.0)
+        self.speed_percent = self.declare_parameter('operation_speed_percent', 90).value
         if not 1 <= self.speed_percent <= 100:
             raise ValueError('운전 속도 비율은 1~100%')
         self.speed_applied = False
@@ -121,7 +124,7 @@ class RobotLink(Node):
                     if moving_since is None:
                         moving_since = time.monotonic()
                     elif time.monotonic() - moving_since > 5.:
-                        raise RuntimeError('직선 보정 전 이동 완료 신호 불일치')
+                        raise RuntimeError('위치 재확인 중 이동 완료 신호 불일치')
             else:
                 moving_since = None
             time.sleep(.1)
@@ -155,7 +158,10 @@ class RobotLink(Node):
                 raise RuntimeError('이동 완료 대기 시간 초과')
 
     def joint_angles(self):
-        return np.array(self.srv(GetCurrentPosj, '/aux_control/get_current_posj').pos)
+        angles = np.array(self.srv(GetCurrentPosj, '/aux_control/get_current_posj').pos)
+        if angles.shape != (6,) or not np.isfinite(angles).all():
+            raise RuntimeError('관절 위치 조회 실패')
+        return angles
 
     def flange(self):
         pos = self.srv(GetCurrentToolFlangePosx, '/aux_control/get_current_tool_flange_posx', ref=0).pos
@@ -164,15 +170,32 @@ class RobotLink(Node):
         return posx_to_T(pos)
 
     def movej(self, j):
-        if np.max(np.abs(self.joint_angles() - j)) < .2 and self.srv(CheckMotion, '/motion/check_motion').status == 0:
+        target = np.asarray(j, dtype=float)
+        if target.shape != (6,) or not np.isfinite(target).all():
+            raise ValueError('관절 목표값 오류')
+        if np.max(np.abs(self.joint_angles() - target)) < .2 and self.srv(CheckMotion, '/motion/check_motion').status == 0:
             return
         v = float(self.get_parameter('vel_j').value)
-        self.srv(MoveJoint, '/motion/move_joint', pos=[float(x) for x in j], vel=v, acc=v, sync_type=1)
-        self.wait_motion()
-        if np.max(np.abs(self.joint_angles() - j)) > 1.:
-            raise RuntimeError('관절 목표에 도착하지 않음')
+        for attempt in (1, 2):
+            self.srv(MoveJoint, '/motion/move_joint', pos=target.tolist(), vel=v, acc=v, mode=0, sync_type=1)
+            self.wait_motion()
+            if np.max(np.abs(self.joint_angles() - target)) <= JOINT_ARRIVAL_DEG:
+                return
+            # 완료 신호와 각도 피드백의 갱신 시점이 다를 수 있다.
+            for _ in range(3):
+                self.wait_correction_ready()
+                actual = self.joint_angles()
+                errors = np.abs(actual - target)
+                if errors.max() <= JOINT_ARRIVAL_DEG:
+                    return
+            axis = int(np.argmax(errors))
+            detail = f'J{axis + 1} 현재 {actual[axis]:.2f}° / 목표 {target[axis]:.2f}° · 차이 {errors[axis]:.2f}°'
+            if attempt == 2 or errors[axis] > JOINT_RETRY_DEG:
+                raise RuntimeError(f'관절 목표 미도달 · {detail}')
+            self.stage(f'관절 위치 재확인 · {detail} · 같은 목표로 저속 보정')
+            v = min(v, 10.)
 
-    def movel(self, x, offset=(0.0, 0.0, 0.0)):
+    def movel(self, x, offset=(0.0, 0.0, 0.0), *, arrival_mm=LINE_MM):
         v = float(self.get_parameter('vel_l').value)
         pos = [float(a) for a in x]
         for i in range(3):
@@ -199,7 +222,9 @@ class RobotLink(Node):
             remaining = goal_mm - current
             mm = np.linalg.norm(remaining)
             deg = rot_deg(actual[:3, :3].T @ target[:3, :3])
-            if mm <= LINE_MM and deg <= LINE_DEG:
+            if mm <= arrival_mm and deg <= LINE_DEG:
+                if mm > LINE_MM:
+                    self.stage(f'집기 위치 재확인 · 잔여 {mm:.2f} mm, {deg:.2f}° · 잡기 진행')
                 return
             detail = f'현재 {current.round(1).tolist()} → 목표 {goal_mm.round(1).tolist()} mm · 잔여 {mm:.2f} mm, {deg:.2f}°'
             along = np.clip((current - start_mm) @ route / route_sq, 0., 1.) if route_sq else 0.
@@ -273,7 +298,7 @@ class RobotLink(Node):
         self.movel(T_to_posx(target))
         self.gripper(False)
         target[2, 3] = top + TIP_M - BITE_M
-        self.movel(T_to_posx(target))
+        self.movel(T_to_posx(target), arrival_mm=GRIP_ARRIVAL_MM)
         self.gripper(True)
         self.stage(f'마커 {mid} 들기')
         target[2, 3] += CLEAR_M
@@ -314,7 +339,7 @@ class RobotLink(Node):
         self.movel(approach)
         self.gripper(False)
         self.stage(f'{source} 마커 {mid} 측정 위치에서 잡기')
-        self.movel(grip)
+        self.movel(grip, arrival_mm=GRIP_ARRIVAL_MM)
         self.gripper(True)
         if upper:
             self.stage(f'{source} 마커 {mid} 대각선으로 빼기')

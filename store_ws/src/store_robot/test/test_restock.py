@@ -183,6 +183,7 @@ def test_visible_pick_locks_one_id_and_lifts_before_transfer():
     z = [c.args[0][2]/1000 for c in robot.movel.call_args_list]
     assert np.allclose(z, [OBSERVE_Z_M, .15+TIP_M+CLEAR_M, .15+TIP_M-BITE_M,
                            .15+TIP_M-BITE_M+CLEAR_M, OBSERVE_Z_M])
+    assert [c.kwargs for c in robot.movel.call_args_list] == [{}, {}, {'arrival_mm': 5.}, {}, {}]
     assert [c.args for c in robot.gripper.call_args_list] == [(False,), (True,)]
 
 
@@ -242,6 +243,30 @@ def test_idle_home_camera_product_ids_publish_as_ros_integers():
     assert [s.product_id for s in planner.pub_slots.publish.call_args.args[0].slots] == [0, 1, -1, -1]
 
 
+@pytest.mark.parametrize('feedback,expected_speeds,fails', [
+    ([0., 8., 9.5], [55.], False),                         # 늦게 갱신된 도착값
+    ([0., 8., 8., 8., 8., 10.], [55., 10.], False),       # 같은 절대 목표로 저속 보정
+    ([0., 8., 8., 8., 8., 8., 8., 8., 8.], [55., 10.], True),
+    ([0., 6., 6., 6., 6.], [55.], True),
+])
+def test_joint_move_rechecks_arrival_and_only_retries_small_errors(feedback, expected_speeds, fails):
+    from dsr_msgs2.srv import MoveJoint
+
+    robot = Mock()
+    robot.get_parameter.return_value.value = 55.
+    robot.joint_angles.side_effect = [np.array([0., angle, 0., 0., 0., 0.]) for angle in feedback]
+    target = [0., 10., 0., 0., 0., 0.]
+    if fails:
+        with pytest.raises(RuntimeError, match='관절 목표 미도달 · J2'):
+            RobotLink.movej(robot, target)
+    else:
+        RobotLink.movej(robot, target)
+    commands = [c.kwargs for c in robot.srv.call_args_list if c.args[0] == MoveJoint]
+    assert [c['vel'] for c in commands] == expected_speeds
+    assert all(c['pos'] == target and c['mode'] == 0 for c in commands)
+    robot.wait_correction_ready.assert_called()
+
+
 @pytest.mark.parametrize('feedback,expected,failed', [
     ([0., 101.85, 101.85, 151.85, 200.], [200., 151.85, 200.], False),
     ([0., 101.85, 200.], [200.], False),
@@ -259,6 +284,29 @@ def test_line_move_replans_only_remaining_distance(feedback, expected, failed):
     else:
         RobotLink.movel(robot, goal, (.005, 0., 0.))
     assert [c.args[0][0] for c in robot.line_command.call_args_list] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize('limit,offset_mm,angle_deg,accepted', [
+    (5., 5., .04, True),
+    (3., 3.84, .04, False),
+    (5., 5.1, .04, False),
+    (5., 4.5, 2., False),
+])
+def test_grip_arrival_rechecks_position_before_accepting(limit, offset_mm, angle_deg, accepted):
+    from store_robot.handeye_math import posx_to_T
+
+    robot = Mock()
+    robot.get_parameter.return_value.value = 90.
+    goal = [100., 0., 0., 0., 0., 0.]
+    actual = posx_to_T([100., offset_mm, 0., angle_deg, 0., 0.])
+    robot.flange.side_effect = [np.eye(4), actual, actual]
+    if accepted:
+        RobotLink.movel(robot, goal, arrival_mm=limit)
+    else:
+        with pytest.raises(RuntimeError, match='경로 또는 방향 이탈'):
+            RobotLink.movel(robot, goal, arrival_mm=limit)
+    robot.wait_correction_ready.assert_called_once()
+    robot.line_command.assert_called_once()
 
 
 @pytest.mark.parametrize('shelf,expected', [
@@ -417,6 +465,7 @@ def test_measured_grasp_tracks_shift_and_turn_and_retracts(source, mid):
     assert ids == {mid}
     assert robot.camera.handle.call_args.kwargs['drop'] is (source == 'DROP')
     assert np.allclose(robot.camera.handle.call_args.kwargs['outward'], -axis)
+    assert [c.kwargs for c in robot.movel.call_args_list] == [{}, {'arrival_mm': 5.}, {}]
     before, grasp, after = (posx_to_T(c.args[0]) for c in robot.movel.call_args_list)
     assert np.allclose(grasp[:3, 3], nominal[:3, 3] + shift)
     assert np.allclose(grasp[:3, :3], turn @ nominal[:3, :3])
