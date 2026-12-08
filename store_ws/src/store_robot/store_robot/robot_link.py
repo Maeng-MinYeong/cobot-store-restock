@@ -48,7 +48,7 @@ class RobotLink(Node):
         super().__init__('robot_link')
         self.declare_parameter('poses_file', '')
         self.declare_parameter('robot_ns', '/dsr01')
-        self.declare_parameter('vel_j', 35.0)
+        self.declare_parameter('vel_j', 40.0)
         self.declare_parameter('vel_l', 80.0)
         self.speed_percent = self.declare_parameter('operation_speed_percent', 60).value
         if not 1 <= self.speed_percent <= 100:
