@@ -85,12 +85,13 @@ class GraspPath:
         if length < .001:
             raise RuntimeError(f'{source} 직선 후퇴 방향을 결정할 수 없음')
         axis /= length
-        # 보기 자세와 같은 전후 깊이까지 집기 직선을 연장한다. 손목 각도와 옆 좌표를 유지한다.
+        # 기존 후퇴점의 XY를 사용하고, 집은 위치에서 베이스 Z로 10 mm 올라가며 빠진다.
         distance = (flange[:3, 3] - grip[:3, 3]) @ axis
         if distance < length:
             raise RuntimeError(f'{source} 보기 위치가 접근점보다 안쪽임 · 직선 후퇴 경로 확인 필요')
         retreat = grip.copy()
-        retreat[:3, 3] += axis * distance
+        retreat[:2, 3] += axis[:2] * distance
+        retreat[2, 3] += .010
         best, selected = None, None
         for angle in ((0, 90, -90, 180) if source == 'BOX4' else (0,)):
             roll = posx_to_T([0., 0., 0., angle, 0., 0.])

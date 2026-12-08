@@ -405,6 +405,7 @@ def test_measured_grasp_tracks_shift_and_turn_and_retracts(source, mid):
     upper = source in ('BOX3', 'BOX4')
     retreat = place['grip_x'].copy()
     retreat[1] -= 400.
+    retreat[2] += 10.
     robot.grasp_path.choose.side_effect = lambda box, joints, flange, a, g: (a, g, retreat)
     robot.camera.handle.return_value = mid, marker
     robot.camera.still_at_source.return_value = False
@@ -523,7 +524,8 @@ def test_upper_shelf_model_matches_controller_and_checks_entire_retreat(source, 
     axis /= np.linalg.norm(axis)
     distance = axis @ (flange[:3, 3] - grasp[:3, 3])
     assert .34 < distance < .40
-    assert np.allclose(end[:3, 3], grasp[:3, 3] + distance * axis)
+    assert np.allclose(end[:2, 3], grasp[:2, 3] + distance * axis[:2])
+    assert end[2, 3] - grasp[2, 3] == pytest.approx(.010)
     assert np.allclose(end[:3, :3], grasp[:3, :3])
     with pytest.raises(ModelPoseMismatch, match='mm'):
         GraspPath(0.).choose(source, place['look_j'], flange, approach, target['grip_x'])
@@ -565,6 +567,28 @@ def test_first_robot_action_applies_percentage_before_moving():
     assert speed.kwargs == {'speed': 60}
     assert RobotLink.execute(robot, goal).success
     assert sum(c.args[0] == ChangeOperationSpeed for c in robot.srv.call_args_list) == 1
+
+
+@pytest.mark.parametrize('box,approach_z,release_z', [
+    ('BOX3', 760., 760.), ('BOX4', 760., 760.),
+    ('BOX1', 752., 750.), ('BOX2', 752., 750.), ('DROP', 752., 750.),
+])
+def test_place_opens_at_target_height_then_withdraws(box, approach_z, release_z):
+    from unittest.mock import call
+    from store_robot_interfaces.action import RobotTask
+    approach = [100., 400., 752., 90., 91., -90.]
+    release = [101., 480., 750., 90., 91., -90.]
+    robot = Mock(places={box: {'approach_x': approach, 'grip_x': release}}, max_offset=.03, speed_applied=True)
+    robot.srv.return_value.robot_state = 1
+    goal = Mock(request=RobotTask.Goal(kind='PLACE', place=box))
+    goal.request.offset.z = .002
+    assert RobotLink.execute(robot, goal).success
+    off = (0., 0., .002)
+    entry = [100., 400., approach_z, 90., 91., -90.]
+    target = [101., 480., release_z, 90., 91., -90.]
+    assert [c for c in robot.method_calls if c[0] in ('movel', 'gripper')] == [
+        call.movel(entry, off), call.movel(target, off), call.gripper(False), call.movel(entry, off)]
+    assert (approach[2], release[2]) == (752., 750.)
 
 
 @pytest.mark.parametrize('outputs,ready', [((0, 0), False), ((0, 1), True), ((1, 0), True), ((1, 1), False)])

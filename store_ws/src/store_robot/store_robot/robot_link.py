@@ -48,7 +48,7 @@ class RobotLink(Node):
         super().__init__('robot_link')
         self.declare_parameter('poses_file', '')
         self.declare_parameter('robot_ns', '/dsr01')
-        self.declare_parameter('vel_j', 40.0)
+        self.declare_parameter('vel_j', 45.0)
         self.declare_parameter('vel_l', 80.0)
         self.speed_percent = self.declare_parameter('operation_speed_percent', 60).value
         if not 1 <= self.speed_percent <= 100:
@@ -298,7 +298,7 @@ class RobotLink(Node):
         self.movel(grip)
         self.gripper(True)
         if upper:
-            self.stage(f'{source} 마커 {mid} 직선으로 빼기')
+            self.stage(f'{source} 마커 {mid} 대각선으로 빼기')
         self.movel(retreat)
         if not upper:
             self.movej(place['look_j'])
@@ -339,13 +339,18 @@ class RobotLink(Node):
                 result.message = str(marker)
             elif g.kind == 'PLACE':
                 p = self.places[g.place]
+                approach, release = p['approach_x'], p['grip_x']
+                if g.place in ('BOX3', 'BOX4'):
+                    approach, release = list(approach), list(release)
+                    release[2] += 10.0  # 상단 칸은 티칭한 놓기 위치보다 베이스 Z로 10 mm 위에서 연다.
+                    approach[2] = release[2]
                 self.stage(f'{g.place} 접근')
-                self.movel(p['approach_x'], off)
+                self.movel(approach, off)
                 self.stage(f'{g.place} 놓기')
-                self.movel(p['grip_x'], off)
+                self.movel(release, off)
                 self.gripper(False)
                 self.stage(f'{g.place} 빠지기')
-                self.movel(p['approach_x'], off)
+                self.movel(approach, off)
             else:
                 raise RuntimeError(f'모르는 작업: {g.kind}')
             goal.succeed()
