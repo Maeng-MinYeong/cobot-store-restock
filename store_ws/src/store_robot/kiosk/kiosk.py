@@ -13,7 +13,7 @@ import cv2
 import yaml
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QImage, QPixmap
-from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea,
+from PyQt6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea,
                              QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from kiosk_core import Link, Scanner
@@ -48,6 +48,10 @@ QScrollArea, #cartList { background: transparent; }
 #pay { background: #2563eb; color: white; border-radius: 16px; font-size: 26px; font-weight: 800; min-height: 72px; }
 #pay:disabled { background: #93c5fd; }
 #clear { background: #e5e7eb; color: #374151; border-radius: 16px; font-size: 18px; font-weight: 700; min-height: 72px; }
+#card { border-radius: 14px; font-size: 18px; font-weight: 700; min-height: 52px; color: white; }
+#popup { background: white; border-radius: 20px; }
+#popupTitle { font-size: 30px; font-weight: 900; color: #dc2626; }
+#popupBody { font-size: 19px; color: #4b5563; }
 #resultIcon { font-size: 110px; font-weight: 900; }
 #resultTitle { font-size: 40px; font-weight: 900; }
 #resultBody { font-size: 20px; color: #4b5563; }
@@ -124,6 +128,7 @@ class Kiosk(QMainWindow):
         self.order = None
         self.video_done = False
         self.person = False
+        self.card_in = args.card            # 카드 꽂힘 여부 (시연용 스위치)
         self.link = Link(args.host)
         self.shot_no = 0
         self.setWindowTitle('무인 계산대')
@@ -189,6 +194,10 @@ class Kiosk(QMainWindow):
         self.total = QLabel(objectName='total')
         tl.addWidget(self.total)
         rl.addLayout(tl)
+        self.card_btn = QPushButton(objectName='card')     # 카드 꽂힘/없음 스위치 (시연용)
+        self.card_btn.clicked.connect(self.toggle_card)
+        rl.addWidget(self.card_btn)
+        self.update_card()
         bl = QHBoxLayout()
         clear = QPushButton('비우기', objectName='clear')
         clear.clicked.connect(self.clear_cart)
@@ -288,8 +297,41 @@ class Kiosk(QMainWindow):
         self.total.setText(f'{total(self.cart, self.prices):,}원')
         self.pay_btn.setEnabled(bool(self.cart))
 
+    def toggle_card(self):
+        self.card_in = not self.card_in
+        print(f'카드 {"꽂힘" if self.card_in else "없음"}', flush=True)
+        self.update_card()
+
+    def update_card(self):
+        self.card_btn.setText('카드 꽂힘' if self.card_in else '카드 없음 · 눌러서 꽂기')
+        self.card_btn.setStyleSheet(f'background: {"#16a34a" if self.card_in else "#9ca3af"};')
+
+    def no_card_popup(self):
+        """카드가 없으면 결제 불가. 닫기를 누르거나 2초 뒤 저절로 닫히고 장바구니는 그대로"""
+        box = QDialog(self, objectName='popup')
+        box.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        box.setModal(True)
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(40, 32, 40, 28)
+        for text, name in (('결제할 수 없습니다', 'popupTitle'),
+                           ('카드가 꽂혀 있지 않습니다.\n카드를 꽂은 뒤 다시 결제해 주세요.', 'popupBody')):
+            label = QLabel(text, objectName=name)
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(label)
+        close = QPushButton('닫기', objectName='clear')
+        close.clicked.connect(box.accept)
+        lay.addWidget(close)
+        QTimer.singleShot(2000, box.accept)
+        box.finished.connect(lambda: print('결제 불가 팝업 닫힘', flush=True))
+        print('카드 없음 -> 결제 불가', flush=True)
+        box.open()
+        self.shot('nocard', box)
+
     def pay(self):
         if not self.cart:
+            return
+        if not self.card_in:
+            self.no_card_popup()
             return
         self.order = self.order or uuid.uuid4().hex[:10]
         self.pay_btn.setEnabled(False)
@@ -337,12 +379,15 @@ class Kiosk(QMainWindow):
             self.video_done = True
             QTimer.singleShot(300, self.pay if self.cart else self.close)
 
-    def shot(self, tag):
+    def shot(self, tag, popup=None):
         if self.args.shots:
             os.makedirs(self.args.shots, exist_ok=True)
             self.shot_no += 1
             QTimer.singleShot(200, lambda n=self.shot_no: self.grab().save(
                 os.path.join(self.args.shots, f'{n:02d}_{tag}.png')))
+            if popup is not None:
+                QTimer.singleShot(200, lambda n=self.shot_no: popup.grab().save(
+                    os.path.join(self.args.shots, f'{n:02d}_{tag}_popup.png')))
 
     def closeEvent(self, e):
         self.worker.running = False
@@ -356,6 +401,7 @@ def main():
     ap.add_argument('--camera', type=int, default=0)
     ap.add_argument('--video')
     ap.add_argument('--fullscreen', action='store_true')
+    ap.add_argument('--card', action='store_true', help='카드를 꽂은 상태로 시작 (화면 스위치로도 바꿈)')
     ap.add_argument('--people', action='store_true', help='고객 인식을 켠 채로 시작 (화면 버튼으로도 켜고 끔)')
     ap.add_argument('--pay-on-end', action='store_true')
     ap.add_argument('--shots')
