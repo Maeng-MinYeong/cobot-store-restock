@@ -9,6 +9,7 @@ from dsr_msgs2.srv import (ChangeOperationSpeed, CheckMotion, GetCurrentPosj, Ge
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.node import Node
 from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
 from store_robot_interfaces.action import RobotTask
 
 from store_robot.grasp_path import GraspPath, ModelPoseMismatch
@@ -47,7 +48,7 @@ class RobotLink(Node):
         super().__init__('robot_link')
         self.declare_parameter('poses_file', '')
         self.declare_parameter('robot_ns', '/dsr01')
-        self.declare_parameter('vel_j', 30.0)
+        self.declare_parameter('vel_j', 35.0)
         self.declare_parameter('vel_l', 80.0)
         self.speed_percent = self.declare_parameter('operation_speed_percent', 60).value
         if not 1 <= self.speed_percent <= 100:
@@ -69,6 +70,7 @@ class RobotLink(Node):
         self.busy = threading.Lock()
         self.safety_sample = (True, 0.0)
         self.create_subscription(Bool, '/safety/hold', self.on_hold, 10)
+        self.create_service(Trigger, '/robot/gripper_ready', self.on_gripper_ready, callback_group=CB)
         ActionServer(self, RobotTask, '/robot/task', self.execute, callback_group=CB,
                      goal_callback=self.on_goal, cancel_callback=lambda _g: CancelResponse.ACCEPT)
         self.get_logger().info(f'위치 {len(self.places)}개: {", ".join(self.places)}')
@@ -199,12 +201,22 @@ class RobotLink(Node):
         self.srv(MoveLine, '/motion/move_line', pos=pos, vel=[velocity, 30.0],
                  acc=[velocity, 30.0], mode=0, ref=0, sync_type=1)
 
-    def gripper(self, close):
-        def outputs():
-            return tuple(self.srv(GetToolDigitalOutput, '/io/get_tool_digital_output', index=i).value for i in (1, 2))
+    def gripper_outputs(self, timeout=120.0):
+        return tuple(self.srv(GetToolDigitalOutput, '/io/get_tool_digital_output', index=i, timeout=timeout).value
+                     for i in (1, 2))
 
+    def on_gripper_ready(self, req, res):
+        try:
+            outputs = self.gripper_outputs(timeout=2.0)
+            res.success = outputs in ((1, 0), (0, 1))
+            res.message = f'그리퍼 출력 {outputs}'
+        except RuntimeError as exc:
+            res.success, res.message = False, str(exc)
+        return res
+
+    def gripper(self, close):
         target = (1, 0) if close else (0, 1)
-        current = outputs()
+        current = self.gripper_outputs()
         if current == target:
             return
         if current not in ((0, 1), (1, 0)):
@@ -214,7 +226,7 @@ class RobotLink(Node):
         time.sleep(.2)
         self.srv(SetToolDigitalOutput, '/io/set_tool_digital_output', index=target.index(1)+1, value=1)
         time.sleep(self.grip['settle_s'])
-        if outputs() != target:
+        if self.gripper_outputs() != target:
             raise RuntimeError('그리퍼 출력 변경 미확인')
 
     def pick_visible(self, source, marker_id=-1):

@@ -20,6 +20,7 @@ from std_srvs.srv import Trigger
 from store_robot_interfaces.msg import StoreState
 from store_robot_interfaces.srv import Stock
 
+from store_robot.home_roi import SHELF_CONFIRM_S
 from store_robot.logic import BOXES, SLOTS
 
 STATUS = {0: ('빈칸', '#997400'), 1: ('정상', '#16a34a'), 2: ('오배치', '#c73630'), 3: ('인식 불가', '#64748b')}
@@ -130,7 +131,7 @@ class Window(QMainWindow):
         left = QVBoxLayout()
         left.setSpacing(16)
         # 진열대
-        shelf, sl = card('판매대', QLabel('HOME 감시 · 오배치 10초 후 정리 · 빈칸 15초 후 보충', objectName='sub'))
+        shelf, sl = card('판매대', QLabel(f'HOME 감시 · 오배치 {SHELF_CONFIRM_S}초 후 정리 · 빈칸 {SHELF_CONFIRM_S}초 후 보충', objectName='sub'))
         grid = QGridLayout()
         grid.setSpacing(12)
         self.slots = {}

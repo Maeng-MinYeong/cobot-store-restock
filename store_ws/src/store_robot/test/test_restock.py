@@ -261,11 +261,11 @@ def test_line_move_replans_only_remaining_distance(feedback, expected, failed):
     assert [c.args[0][0] for c in robot.line_command.call_args_list] == pytest.approx(expected)
 
 
-@pytest.mark.parametrize('shelf,seconds,expected', [
-    ([3, -1, 6, 9], 10, ('MOVE', 'BOX1', 'BOX2', 1)),
-    ([0, -1, 6, 9], 15, ('REFILL', 'S2', 'BOX2', 1)),
+@pytest.mark.parametrize('shelf,expected', [
+    ([3, -1, 6, 9], ('MOVE', 'BOX1', 'BOX2', 1)),
+    ([0, -1, 6, 9], ('REFILL', 'S2', 'BOX2', 1)),
 ])
-def test_home_monitor_dispatches_only_after_continuous_observation(tmp_path, monkeypatch, shelf, seconds, expected):
+def test_home_monitor_dispatches_only_after_continuous_observation(tmp_path, monkeypatch, shelf, expected):
     from rclpy.time import Time
     from store_robot_interfaces.msg import HomeLayout
     sim = ShelfSimulation(tmp_path, shelf)
@@ -284,6 +284,7 @@ def test_home_monitor_dispatches_only_after_continuous_observation(tmp_path, mon
         msg.header.stamp = now.to_msg()
         sim.on_layout(msg)
 
+    seconds = 3
     for tick in range(seconds * 2):
         frame(tick / 2, shelf)
     start_worker.assert_not_called()
@@ -564,6 +565,53 @@ def test_first_robot_action_applies_percentage_before_moving():
     assert speed.kwargs == {'speed': 60}
     assert RobotLink.execute(robot, goal).success
     assert sum(c.args[0] == ChangeOperationSpeed for c in robot.srv.call_args_list) == 1
+
+
+@pytest.mark.parametrize('outputs,ready', [((0, 0), False), ((0, 1), True), ((1, 0), True), ((1, 1), False)])
+def test_gripper_readiness_only_reads_tool_outputs(outputs, ready):
+    from dsr_msgs2.srv import GetToolDigitalOutput
+    from std_srvs.srv import Trigger
+
+    robot = Mock(spec=RobotLink)
+    robot.gripper_outputs.side_effect = lambda **kw: RobotLink.gripper_outputs(robot, **kw)
+    robot.srv.side_effect = [SimpleNamespace(value=value) for value in outputs]
+    response = RobotLink.on_gripper_ready(robot, None, Trigger.Response())
+    assert response.success == ready
+    assert [(c.args[0], c.kwargs['index']) for c in robot.srv.call_args_list] == [
+        (GetToolDigitalOutput, 1), (GetToolDigitalOutput, 2)]
+
+
+@pytest.mark.parametrize('stop', [True, False])
+def test_unset_gripper_at_start_waits_at_home(tmp_path, monkeypatch, stop):
+    sim = ShelfSimulation(tmp_path, [-1, 3, 6, 9])
+    sim.srv_clients = {}
+    sim.busy = threading.Lock()
+    sim.busy.acquire()
+    sim.pub_status = Mock()
+    sim.patrolling = True
+    sim.sustained_layout()
+    readings = []
+
+    def service(node, clients, kind, name, **kw):
+        if name == '/store/patrol_stock':
+            return SimpleNamespace(success=True, quantities=[1]*4)
+        assert name == '/robot/gripper_ready' and sim.pose == 'HOME'
+        readings.append(name)
+        return SimpleNamespace(success=len(readings) == 2, message='그리퍼 출력 (0, 0)')
+
+    def wait(seconds):
+        if stop:
+            sim.auto = False
+            sim.stop_requested.set()
+
+    monkeypatch.setattr('store_robot.task_planner.call', service)
+    monkeypatch.setattr(sim.stop_requested, 'wait', wait)
+    sim.run_locked()
+    assert sim.auto == (not stop) and not sim.failed and not sim.busy.locked()
+    assert len(readings) == (1 if stop else 2)
+    assert all(step == ('HOME', '') for step in sim.steps)
+    if not stop:
+        assert not sim.watch.ready()
 
 
 @pytest.mark.parametrize('marker', range(12))

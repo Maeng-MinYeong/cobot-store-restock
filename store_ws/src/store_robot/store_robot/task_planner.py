@@ -17,7 +17,7 @@ from store_robot_interfaces.msg import HomeLayout, Marker, MarkerArray, SlotStat
 from store_robot_interfaces.srv import Look, Record, Stock, TeachRef
 from tf2_ros import Buffer, TransformListener
 
-from store_robot.home_roi import INDETERMINATE, NO_ITEM, ShelfWatch, next_shelf_task, status
+from store_robot.home_roi import INDETERMINATE, NO_ITEM, SHELF_CONFIRM_S, ShelfWatch, next_shelf_task, status
 from store_robot.logic import BOXES, MISPLACED, SLOTS, MissedGrasp, case_ids, home_slot, product_of
 from store_robot.offset import make_T, marker_in_base, nearest, robust_mean, yaw_deg
 from store_robot.ros_util import CB, call, spin
@@ -214,10 +214,10 @@ class TaskPlanner(Node):
             else:
                 if due is None:
                     self.available_boxes = {b for b, qty in zip(BOXES, stock.quantities) if qty != 0}
+                    self.observe_home()
+                    self.wait_for_gripper()
                 if due is not None or self.drop_file.exists():
                     self.patrol(due or set())
-                else:
-                    self.observe_home()
         except PatrolStopped:
             pass
         except Exception as exc:
@@ -257,6 +257,22 @@ class TaskPlanner(Node):
     def check_stop(self):
         if not self.in_transfer and self.stop_requested.is_set():
             raise PatrolStopped()
+
+    def wait_for_gripper(self):
+        waiting = False
+        while True:
+            self.check_stop()
+            state = call(self, self.srv_clients, Trigger, '/robot/gripper_ready', timeout=12.)
+            if state.success:
+                if waiting:
+                    with self.layout_changed:
+                        self.watch.clear()
+                    self.log('그리퍼 출력 확인 · HOME에서 판매대 감시 재개')
+                return
+            if not waiting:
+                self.log(f'{state.message} · HOME에서 그리퍼 출력 복구 대기')
+                waiting = True
+            self.stop_requested.wait(1.)
 
     def wait_clear(self, returning=False):
         # 안전 노드가 동작을 멈추고 재개한다. 정지 중에는 추가 동작을 보내지 않는다.
@@ -418,7 +434,8 @@ class TaskPlanner(Node):
                 self.shelf_job = self.patrolling = True
                 self.publish_status()
                 self.log('판매대 자동 대응 · ' + ', '.join(
-                    f'{box} 빈칸 15초' if m == NO_ITEM else f'{box} 마커 {m}번 오배치 10초' for box, m in sorted(due)))
+                    f'{box} 빈칸 {SHELF_CONFIRM_S}초' if m == NO_ITEM else f'{box} 마커 {m}번 오배치 {SHELF_CONFIRM_S}초'
+                    for box, m in sorted(due)))
                 threading.Thread(target=self.run_locked, kwargs={'due': due}, daemon=True).start()
 
     def publish_layout(self, layout, stamp):
@@ -699,7 +716,7 @@ class TaskPlanner(Node):
                 src, dst, marker = move
                 if src in SLOTS:
                     refill_boxes.discard(dst)
-                    self.log(f'보충 · {dst} 빈칸 15초 확인 · {src} 재고 확인')
+                    self.log(f'보충 · {dst} 빈칸 {SHELF_CONFIRM_S}초 확인 · {src} 재고 확인')
                     layout = self.transfer(src, dst, None, True)
                     continue
                 if dst == 'DROP':

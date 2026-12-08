@@ -8,6 +8,7 @@ import yaml
 from store_robot.logic import BOXES, EMPTY, MISPLACED, OK, UNKNOWN, box_of, case_ids, home_slot, product_of
 
 NO_ITEM, INDETERMINATE = -1, -2
+SHELF_CONFIRM_S = 3
 COLORS = {EMPTY: (0, 210, 255), OK: (55, 205, 80), MISPLACED: (45, 50, 245), UNKNOWN: (160, 160, 160)}
 LABELS = {EMPTY: 'EMPTY', OK: 'OK', MISPLACED: 'MOVE', UNKNOWN: 'CHECK'}
 
@@ -153,7 +154,7 @@ class ShelfWatch:
 
     def ready(self):
         return {key for key, start in self.since.items()
-                if self.last - start >= (15 if key[1] == NO_ITEM else 10) * 1_000_000_000}
+                if self.last - start >= SHELF_CONFIRM_S * 1_000_000_000}
 
 
 def next_relocation(layout, staged, eligible=None):
