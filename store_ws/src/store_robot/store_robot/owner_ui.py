@@ -11,7 +11,7 @@ from ament_index_python.packages import get_package_share_directory
 from cv_bridge import CvBridge
 from PyQt6.QtCore import QPointF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
                              QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 from rclpy.executors import MultiThreadedExecutor
 from rcl_interfaces.msg import ParameterDescriptor
@@ -20,11 +20,12 @@ from sensor_msgs.msg import Image
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from std_msgs.msg import Bool, Int32MultiArray, String
 from std_srvs.srv import SetBool, Trigger
-from store_robot_interfaces.msg import StoreState
+from store_robot_interfaces.msg import Sale, StoreState
 from store_robot_interfaces.srv import Stock
 
 from store_robot.home_roi import SHELF_CONFIRM_S
 from store_robot.logic import BOXES, SLOTS
+from store_robot.ros_util import call
 
 STATUS = {0: ('빈칸', '#997400'), 1: ('정상', '#16a34a'), 2: ('오배치', '#c73630'), 3: ('인식 불가', '#64748b')}
 
@@ -110,6 +111,8 @@ class SlotCard(QFrame):
 
 class Window(QMainWindow):
     state_sig = pyqtSignal(object)
+    sale_sig = pyqtSignal(object)
+    reset_sales_reply_sig = pyqtSignal(str)
     log_sig = pyqtSignal(str)
     hold_sig = pyqtSignal(bool)
     image_sig = pyqtSignal(str, object)
@@ -176,6 +179,9 @@ class Window(QMainWindow):
         money.addStretch()
         self.sales_amount = QLabel('0원', objectName='money')
         money.addWidget(self.sales_amount)
+        self.reset_sales_btn = QPushButton('매출 초기화', objectName='small')
+        self.reset_sales_btn.clicked.connect(self.confirm_sales_reset)
+        money.addWidget(self.reset_sales_btn)
         stl.addLayout(money)
         left.addWidget(stock, 2)
         body.addLayout(left, 5)
@@ -223,6 +229,8 @@ class Window(QMainWindow):
         self.setCentralWidget(root)
 
         self.state_sig.connect(self.show_state)
+        self.sale_sig.connect(self.show_sale)
+        self.reset_sales_reply_sig.connect(self.on_sales_reset)
         self.log_sig.connect(self.add_log)
         self.hold_sig.connect(self.show_hold)
         self.image_sig.connect(self.show_image)
@@ -339,6 +347,35 @@ class Window(QMainWindow):
         self.patrol.setEnabled(ready and self.phase in ('IDLE', 'ERROR') and entered and values == self.saved_expected)
         self.stop_btn.setEnabled(self.phase is not None and self.phase != 'STOPPING')
 
+    def confirm_sales_reset(self):
+        dialog = QMessageBox(QMessageBox.Icon.Question, '매출 초기화',
+                             '판매 건수와 금액을 0부터 다시 집계할까요?', parent=self)
+        dialog.setInformativeText('기존 결제 내역과 재고, 로봇 작업 기록은 보관됩니다.')
+        confirm = dialog.addButton('초기화', QMessageBox.ButtonRole.AcceptRole)
+        cancel = dialog.addButton('취소', QMessageBox.ButtonRole.RejectRole)
+        dialog.setDefaultButton(cancel)
+        dialog.exec()
+        if dialog.clickedButton() == confirm:
+            self.reset_sales_btn.setEnabled(False)
+            threading.Thread(target=self.reset_sales, daemon=True).start()
+
+    def reset_sales(self):
+        try:
+            reply = call(self.node, self.clients, Trigger, '/store/reset_sales', timeout=5.)
+            message = reply.message if reply.success else f'[오류] {reply.message}'
+        except Exception as exc:
+            message = f'[오류] 매출 초기화 응답 확인 실패 · {exc}'
+        self.reset_sales_reply_sig.emit(message)
+
+    def on_sales_reset(self, message):
+        self.reset_sales_btn.setEnabled(True)
+        self.add_log(message)
+
+    def show_sale(self, sale):
+        pid = sale.product_id
+        product = self.names[pid] if 0 <= pid < len(self.names) else f'상품{pid}'
+        self.add_log(f'결제 OK · {product} {sale.qty}개 · 주문 {sale.order_id}')
+
     def add_log(self, text):
         item = QListWidgetItem(f'{time.strftime("%H:%M:%S")}  {text}')
         if text.startswith(('[입고 불일치]', '[오류]', '[작업 실패]')):
@@ -411,6 +448,7 @@ def main():
             node.get_logger().warning('Top View 종횡비가 책상 ROI 기준 영상과 다릅니다.', throttle_duration_sec=5.)
         win.image_sig.emit(key, frame)
     node.create_subscription(StoreState, '/store/state', win.state_sig.emit, 10)
+    node.create_subscription(Sale, '/store/sale', win.sale_sig.emit, 10)
     node.create_subscription(Int32MultiArray, '/planner/expected_stock', lambda m: win.expected_sig.emit(list(m.data)),
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, '/planner/log', lambda m: win.log_sig.emit(m.data), 50)

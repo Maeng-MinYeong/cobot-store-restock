@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS inventory (product_id INTEGER PRIMARY KEY, displayed 
 CREATE TABLE IF NOT EXISTS observations (place TEXT PRIMARY KEY, marker_mask INTEGER NOT NULL,
     checkout_mask INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sales (order_id TEXT PRIMARY KEY, ts REAL, product_id INTEGER, qty INTEGER, amount INTEGER);
+CREATE TABLE IF NOT EXISTS sales_baseline (id INTEGER PRIMARY KEY CHECK (id = 1),
+    sale_count INTEGER NOT NULL, amount INTEGER NOT NULL);
+INSERT OR IGNORE INTO sales_baseline (id, sale_count, amount) VALUES (1, 0, 0);
 CREATE TABLE IF NOT EXISTS robot_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, event TEXT, src TEXT,
     dst TEXT, product_id INTEGER, qty INTEGER, result TEXT, detail TEXT);
 """
@@ -70,8 +73,19 @@ class StoreDB:
 
     def sales_summary(self):
         with self.lock:
-            n, amount = self.db.execute('SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM sales').fetchone()
-            return n, amount
+            return self.db.execute('''
+                SELECT (SELECT COUNT(*) FROM sales) - sale_count,
+                       (SELECT COALESCE(SUM(amount), 0) FROM sales) - amount
+                FROM sales_baseline WHERE id = 1
+            ''').fetchone()
+
+    def reset_sales_summary(self):
+        with self.lock, self.db:
+            self.db.execute('''
+                UPDATE sales_baseline SET (sale_count, amount) =
+                    (SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM sales)
+                WHERE id = 1
+            ''')
 
     def sale(self, order_id, product_id, qty):
         with self.lock, self.db:

@@ -2,9 +2,11 @@
 import json
 import os
 import socketserver
+import sqlite3
 import threading
 
 from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
 from store_robot_interfaces.msg import MarkerArray, Sale, SlotState, StoreState
 from store_robot_interfaces.srv import Record, Stock
 from rclpy.node import Node
@@ -26,6 +28,7 @@ class StoreServer(Node):
         self.pub_person = self.create_publisher(Bool, '/store/person_present', 10)
         self.pub_sale = self.create_publisher(Sale, '/store/sale', 10)
         self.pub_state = self.create_publisher(StoreState, '/store/state', 10)
+        self.create_service(Trigger, '/store/reset_sales', self.on_reset_sales)
         self.create_service(Record, '/store/record', self.on_record, callback_group=CB)
         self.create_service(Stock, '/store/patrol_stock', self.on_stock, callback_group=CB)
         self.create_subscription(StoreState, '/planner/slot_states', self.on_slots, 10)
@@ -69,6 +72,15 @@ class StoreServer(Node):
         except ValueError:
             pass
         return 'BAD_REQUEST'
+
+    def on_reset_sales(self, _req, res):
+        try:
+            self.db.reset_sales_summary()
+        except sqlite3.Error as exc:
+            res.success, res.message = False, f'매출 초기화 실패 · {exc}'
+            return res
+        res.success, res.message = True, '매출 초기화 완료 · 지금부터 새 결제를 집계합니다.'
+        return res
 
     def on_stock(self, req, res):
         if req.previous or req.quantities:

@@ -1,4 +1,5 @@
 from unittest.mock import Mock
+import time
 
 import pytest
 
@@ -9,13 +10,15 @@ def test_inventory_shows_latest_camera_counts_and_checks_intake_from_operator_in
     monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
     from PyQt6.QtWidgets import QApplication
     from store_robot.owner_ui import Window
-    from store_robot_interfaces.msg import SlotState, StoreState
+    from store_robot_interfaces.msg import Sale, SlotState, StoreState
 
     app = QApplication.instance() or QApplication([])
     win = Window(Mock())
     msg = StoreState(product_names=['물', '우유', '차', '커피'], prices=[1000]*4, displayed=[1]*4,
                      box_stock=[2]*4, slots=[SlotState(slot='BOX1', status=2, product_id=3)])
     win.show_state(msg)
+    win.sale_sig.emit(Sale(order_id='b14ffacb02-1', product_id=1, qty=1))
+    assert win.log.item(0).text().endswith('결제 OK · 우유 1개 · 주문 b14ffacb02-1')
     win.show_phase('IDLE')
     assert '커피 감지' in win.slots['BOX1'].info.text() and '물 자리' in win.slots['BOX1'].info.text()
     assert [win.table.itemAtPosition(0, i).widget().text() for i in (2, 3)] == ['판매대 수량', '보관함 수량']
@@ -73,4 +76,35 @@ def test_camera_previews_and_table_outline_are_independent(monkeypatch):
     win.check_image()
     assert win.camera_labels['wrist'].text() == '영상 연결 대기'
     assert not win.camera_labels['top'].pixmap().isNull()
+    win.close()
+
+
+def test_sales_reset_requires_confirmation_and_displays_server_reply(monkeypatch):
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+    from std_srvs.srv import Trigger
+    from store_robot.owner_ui import Window
+
+    app = QApplication.instance() or QApplication([])
+    win = Window(Mock())
+    request = Mock(return_value=Trigger.Response(success=True, message='매출 초기화 완료'))
+    monkeypatch.setattr('store_robot.owner_ui.call', request)
+
+    def choose(role):
+        dialog = app.activeModalWidget()
+        next(b for b in dialog.buttons() if dialog.buttonRole(b) == role).click()
+
+    QTimer.singleShot(0, lambda: choose(QMessageBox.ButtonRole.RejectRole))
+    win.reset_sales_btn.click()
+    request.assert_not_called()
+    QTimer.singleShot(0, lambda: choose(QMessageBox.ButtonRole.AcceptRole))
+    win.reset_sales_btn.click()
+    deadline = time.monotonic() + 2.
+    while not win.reset_sales_btn.isEnabled() and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(.01)
+    request.assert_called_once_with(win.node, win.clients, Trigger, '/store/reset_sales', timeout=5.)
+    assert win.reset_sales_btn.isEnabled()
+    assert win.log.item(0).text().endswith('매출 초기화 완료')
     win.close()
