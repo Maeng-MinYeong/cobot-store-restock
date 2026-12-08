@@ -19,6 +19,10 @@
 
 HOME에서 **손목 카메라** 화면에 BOX 경계, 허용 마커 범위, 인식한 ID가 표시된다. 초록은 정상, 빨강은 오배치, 노랑은 빈 칸, 회색은 판정 대기 또는 인식 불가다. ROI 좌표는 [home_rois.yaml](store_ws/src/store_robot/config/home_rois.yaml)에서 640×480 기준으로 조정한다. 마커 중심이 영역 밖에 있으면 해당 칸의 상품으로 세지 않는다.
 
+매장 관리 화면에는 손목 영상과 **Top View**가 나란히 표시된다. Top View의 민트색 선은 화면에 보이는 책상 상판의 경계다. 전용 D435의 컬러 영상은 `/camera/top_view/color/image_raw`로 발행한다. 두 카메라의 RealSense 시리얼과 책상 ROI 꼭짓점은 [store.yaml](store_ws/src/store_robot/config/store.yaml)에 저장한다.
+
+Top View의 **손 감지**를 켜면 MediaPipe가 각 손의 21개 랜드마크가 둘러싼 영역과 책상 ROI의 겹침을 확인한다. 겹치면 두산 제어기에 현재 동작의 일시정지를 요청한다. 1초 연속 손이 없는 새 영상이 들어오고 키오스크 정지 조건도 풀리면 진행하던 동작을 이어간다. 영상이나 추론 결과가 0.5초 넘게 끊기면 정지를 유지한다. 기본값은 OFF이며 끄면 영상 구독과 모델을 해제한다. 손 때문에 동작이 일시정지된 중에 끄면, 다시 켜서 손이 없음을 확인한 뒤 재개한다. 가려진 손이나 검출 누락에 대비해 로봇의 하드웨어 보호장치와 비상정지를 함께 사용한다.
+
 DROP 보기 자세에서는 가운데 바구니 안쪽에 DROP 테두리가 표시된다. 순찰은 이 영역에서 세 장 연속 일치한 상품 마커만 DROP 점유 및 회수에 사용한다. 좌표는 같은 설정 파일의 `drop` 항목에 있다.
 
 오배치 상품을 BOX3·BOX4에서 집으면 손목 방향을 유지한 채 선반 앞까지 대각선으로 한 번에 빠진다. 후퇴하는 동안 베이스 Z가 집기 위치보다 총 10mm 올라간다. 손잡이가 원래 자리에 남았는지는 후퇴한 위치에서 깊이 영상으로 확인한다. BOX1·BOX2와 DROP에서는 기존 보기 자세에서 확인한다. 놓은 뒤 목적지 판정이 불확실하면 목적지와 HOME을 한 번 더 촬영한다. 상품이 출발지에 남고 목적지가 비었다고 확인되면 좌표를 다시 측정해 한 번 재집기한다. 두 번째 집기도 놓치거나 위치를 구분할 수 없으면 순찰을 보류하고 확인한 마커를 로그에 남긴다.
@@ -103,7 +107,10 @@ cd ~/store_ws/src && git clone -b humble https://github.com/doosan-robotics/doos
 cd ~/store_ws && sudo rosdep init 2>/dev/null; rosdep update
 rosdep install --from-paths src --ignore-src -y
 sudo apt install ros-humble-realsense2-camera libpoco-dev libyaml-cpp-dev
-pip3 install "numpy<2" opencv-python==4.11.0.86 PyQt6==6.12.1 scipy pyyaml
+pip3 install "numpy<2" opencv-contrib-python==4.11.0.86 mediapipe==1.2.3 PyQt6==6.12.1 scipy pyyaml
+mkdir -p ~/.local/share/store_robot
+export HAND_LANDMARKER_MODEL=~/.local/share/store_robot/hand_landmarker.task
+curl -fL https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task -o "$HAND_LANDMARKER_MODEL"
 colcon build --symlink-install --packages-up-to dsr_bringup2 dsr_controller2 dsr_description2 store_robot && source install/setup.bash
 ```
 

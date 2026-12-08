@@ -16,6 +16,6 @@ setup(
     tests_require=['pytest'],
     entry_points={'console_scripts': [
         f'{n} = store_robot.{n}:main' for n in
-        ('store_server', 'wrist_vision', 'robot_link', 'task_planner', 'safety', 'owner_ui', 'handeye', 'teach')
+        ('store_server', 'wrist_vision', 'table_hands', 'robot_link', 'task_planner', 'safety', 'owner_ui', 'handeye', 'teach')
     ]},
 )

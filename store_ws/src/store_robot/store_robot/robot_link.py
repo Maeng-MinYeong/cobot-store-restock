@@ -90,6 +90,17 @@ class RobotLink(Node):
     def on_hold(self, msg):
         self.safety_sample = (msg.data, time.monotonic())
 
+    def wait_unheld(self):
+        while True:
+            if self.goal is not None and self.goal.is_cancel_requested:
+                raise Canceled()
+            hold, stamp = self.safety_sample
+            if time.monotonic() - stamp > 2.:
+                raise RuntimeError('안전 상태 신호 수신 끊김')
+            if not hold:
+                return
+            time.sleep(.05)
+
     def wait_correction_ready(self):
         moving_since = None
         while True:
@@ -118,6 +129,8 @@ class RobotLink(Node):
     def srv(self, srv_type, name, **kw):
         if self.goal is not None and self.goal.is_cancel_requested:
             raise Canceled()
+        if srv_type in (MoveJoint, MoveLine, SetToolDigitalOutput):
+            self.wait_unheld()
         res = call(self, self.srv_clients, srv_type, self.ns + name, **kw)
         if not res.success:
             raise RuntimeError(f'{name} 실패')
@@ -129,11 +142,17 @@ class RobotLink(Node):
 
     def wait_motion(self):
         time.sleep(0.15)
-        deadline = time.monotonic() + 600
-        while self.srv(CheckMotion, '/motion/check_motion').status != 0:   # 0 = IDLE
-            if time.monotonic() > deadline:
+        active = 0.
+        while True:
+            self.wait_unheld()
+            start = time.monotonic()
+            status = self.srv(CheckMotion, '/motion/check_motion').status
+            if status == 0 and not self.safety_sample[0]:
+                return
+            time.sleep(.05)
+            active += time.monotonic() - start
+            if active > 600:
                 raise RuntimeError('이동 완료 대기 시간 초과')
-            time.sleep(0.05)
 
     def joint_angles(self):
         return np.array(self.srv(GetCurrentPosj, '/aux_control/get_current_posj').pos)
@@ -313,6 +332,7 @@ class RobotLink(Node):
         result = RobotTask.Result()
         off = (g.offset.x, g.offset.y, g.offset.z)
         try:
+            self.wait_unheld()
             limit = self.places.get(g.place, {}).get('max_offset_m', self.max_offset)
             if max(abs(v) for v in off) > limit:
                 raise RuntimeError(f'보정값 {off}가 허용 범위 ±{limit} m 초과')

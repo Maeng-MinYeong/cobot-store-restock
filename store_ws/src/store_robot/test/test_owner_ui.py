@@ -47,3 +47,30 @@ def test_inventory_shows_latest_camera_counts_and_checks_intake_from_operator_in
     assert win.node.create_client.call_args.args[1] == '/planner/stop'
     win.close()
     app.processEvents()
+
+
+def test_camera_previews_and_table_outline_are_independent(monkeypatch):
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
+    from PyQt6.QtGui import QColor, QImage
+    from PyQt6.QtWidgets import QApplication
+    from store_robot.owner_ui import Window, draw_table_roi
+
+    app = QApplication.instance() or QApplication([])
+    win = Window(Mock())
+    frame = QImage(80, 60, QImage.Format.Format_RGB888)
+    frame.fill(QColor('black'))
+    table = {'image_size': [160, 120], 'table_roi': [[0, 40], [159, 40], [159, 119], [0, 119]]}
+    top = frame.copy()
+    assert draw_table_roi(top, table)
+    assert top.pixelColor(40, 20) == QColor('#41ffc4')
+    assert top.pixelColor(40, 30) == frame.pixelColor(40, 20) == QColor('black')
+    assert not draw_table_roi(QImage(80, 50, frame.format()), table)
+    win.show()
+    app.processEvents()
+    win.image_sig.emit('top', top)
+    win.image_sig.emit('wrist', frame)
+    win.last_image['wrist'] -= 2
+    win.check_image()
+    assert win.camera_labels['wrist'].text() == '영상 연결 대기'
+    assert not win.camera_labels['top'].pixmap().isNull()
+    win.close()

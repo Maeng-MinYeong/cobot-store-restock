@@ -4,3 +4,11 @@ products:
   - {id: 1, name: 상품1, price: 1500, slot: BOX2, displayed: 1, spare: 2}
   - {id: 2, name: 상품2, price: 1500, slot: BOX3, displayed: 1, spare: 2}
   - {id: 3, name: 상품3, price: 1500, slot: BOX4, displayed: 1, spare: 2}
+
+cameras:
+  wrist: {serial: '153122079694'}
+  top_view:
+    serial: '207222073257'
+    image_size: [640, 480]
+    # 컬러 영상에 보이는 책상 영역. 뒤쪽 왼쪽 모서리부터 시계 방향 (픽셀).
+    table_roi: [[0, 157], [639, 135], [639, 479], [0, 479]]

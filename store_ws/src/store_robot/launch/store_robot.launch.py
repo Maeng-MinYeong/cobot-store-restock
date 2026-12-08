@@ -8,18 +8,29 @@ import os
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def realsense(name, serial, *, depth):
+    return Node(package='realsense2_camera', executable='realsense2_camera_node',
+                name=name, namespace='camera', output='screen',
+                condition=IfCondition(LaunchConfiguration('camera')),
+                parameters=[{'camera_name': name, 'serial_no': ParameterValue(serial, value_type=str),
+                             'enable_color': True, 'enable_depth': depth,
+                             'align_depth.enable': depth, 'publish_tf': depth}])
 
 
 def generate_launch_description():
     share = get_package_share_directory('store_robot')
     cfg = lambda name: os.path.join(share, 'config', name)
     with open(cfg('store.yaml'), encoding='utf-8') as f:
-        products = json.dumps(yaml.safe_load(f)['products'], ensure_ascii=False)
+        store = yaml.safe_load(f)
+    products = json.dumps(store['products'], ensure_ascii=False)
+    cameras = store['cameras']
     with open(cfg('camera.yaml'), encoding='utf-8') as f:
         cam = yaml.safe_load(f)
     x, y, z = cam['xyz_m']
@@ -35,14 +46,12 @@ def generate_launch_description():
         Node(package='tf2_ros', executable='static_transform_publisher', name='camera_extrinsic',
              arguments=['--x', str(x), '--y', str(y), '--z', str(z), '--qx', str(qx), '--qy', str(qy),
                         '--qz', str(qz), '--qw', str(qw), '--frame-id', cam['parent'], '--child-frame-id', cam['child']]),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(get_package_share_directory('realsense2_camera'),
-                                                       'launch', 'rs_launch.py')),
-            launch_arguments={'publish_tf': 'true', 'align_depth.enable': 'true'}.items(),
-            condition=IfCondition(arg('camera'))),
+        realsense('camera', cameras['wrist']['serial'], depth=True),
+        realsense('top_view', cameras['top_view']['serial'], depth=False),
         Node(package='store_robot', executable='store_server',
              parameters=[{'products': products, 'db_path': arg('db_path')}]),
         Node(package='store_robot', executable='wrist_vision'),
+        Node(package='store_robot', executable='table_hands'),
         Node(package='store_robot', executable='robot_link', parameters=[{'poses_file': cfg('poses.yaml')}]),
         Node(package='store_robot', executable='task_planner',
              parameters=[{'refs_file': arg('refs_file')}]),

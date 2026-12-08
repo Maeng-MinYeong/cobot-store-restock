@@ -3,20 +3,23 @@ import signal
 import sys
 import threading
 import time
+from pathlib import Path
 
 import rclpy
+import yaml
+from ament_index_python.packages import get_package_share_directory
 from cv_bridge import CvBridge
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QImage, QPixmap
-from PyQt6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
+from PyQt6.QtCore import QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
                              QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 from rclpy.executors import MultiThreadedExecutor
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
 from sensor_msgs.msg import Image
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from std_msgs.msg import Bool, Int32MultiArray, String
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 from store_robot_interfaces.msg import StoreState
 from store_robot_interfaces.srv import Stock
 
@@ -49,6 +52,22 @@ QSpinBox { font-size: 16px; padding: 3px; }
 QListWidget { border: none; font-size: 14px; color: #374151; }
 QListWidget::item { padding: 4px 2px; border-bottom: 1px solid #f1f5f9; }
 """
+
+
+def draw_table_roi(image, config):
+    width, height = config['image_size']
+    if image.width() * height != image.height() * width:
+        return False
+    sx, sy = (image.width() - 1) / (width - 1), (image.height() - 1) / (height - 1)
+    points = QPolygonF([QPointF(x * sx, y * sy) for x, y in config['table_roi']])
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor('#082c25'), 5))
+    painter.drawPolygon(points)
+    painter.setPen(QPen(QColor('#41ffc4'), 3))
+    painter.drawPolygon(points)
+    painter.end()
+    return True
 
 
 def card(title, sub=None):
@@ -93,10 +112,12 @@ class Window(QMainWindow):
     state_sig = pyqtSignal(object)
     log_sig = pyqtSignal(str)
     hold_sig = pyqtSignal(bool)
-    image_sig = pyqtSignal(object)
+    image_sig = pyqtSignal(str, object)
     status_sig = pyqtSignal(str)
     started_sig = pyqtSignal(str)
     expected_sig = pyqtSignal(object)
+    hand_sig = pyqtSignal(str)
+    hand_reply_sig = pyqtSignal(str)
 
     def __init__(self, node):
         super().__init__()
@@ -161,12 +182,26 @@ class Window(QMainWindow):
 
         right = QVBoxLayout()
         right.setSpacing(16)
-        cam, cl = card('손목 카메라')
-        self.cam = QLabel('영상 없음 (RealSense 연결 확인)', objectName='camera')
-        self.cam.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.cam.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
-        cl.addWidget(self.cam, 1)
-        right.addWidget(cam, 4)
+        previews = QHBoxLayout()
+        self.camera_labels = {}
+        self.last_image = {}
+        self.hand_state = None
+        self.hand_pending = False
+        self.hand_switch = QCheckBox('손 감지')
+        self.hand_switch.setEnabled(False)
+        self.hand_switch.clicked.connect(self.toggle_hand)
+        self.hand_label = QLabel('손 감지 상태 연결 대기', objectName='sub')
+        for key, title in (('wrist', '손목 카메라'), ('top', 'Top View · 책상 ROI')):
+            panel, layout = card(title, self.hand_switch if key == 'top' else None)
+            label = QLabel('영상 연결 대기', objectName='camera')
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+            layout.addWidget(label, 1)
+            if key == 'top':
+                layout.addWidget(self.hand_label)
+            previews.addWidget(panel, 1)
+            self.camera_labels[key] = label
+        right.addLayout(previews, 4)
         logc, ll = card('작업 로그')
         self.log = QListWidget(wordWrap=True)
         self.log.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -194,7 +229,8 @@ class Window(QMainWindow):
         self.status_sig.connect(self.show_phase)
         self.started_sig.connect(self.on_started)
         self.expected_sig.connect(self.show_expected)
-        self.last_image = None
+        self.hand_sig.connect(self.show_hand)
+        self.hand_reply_sig.connect(self.hand_reply)
         self.camera_timer = QTimer(self, interval=500, timeout=self.check_image)
         self.camera_timer.start()
         self.update_controls()
@@ -202,15 +238,53 @@ class Window(QMainWindow):
         self.robot_chip.setText('로봇: 대기')
         self.robot_chip.setStyleSheet('background: #64748b;')
 
-    def show_image(self, img):
-        self.last_image = time.monotonic()
-        self.cam.setPixmap(QPixmap.fromImage(img).scaled(
-            self.cam.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+    def show_image(self, key, img):
+        self.last_image[key] = time.monotonic()
+        label = self.camera_labels[key]
+        label.setPixmap(QPixmap.fromImage(img).scaled(
+            label.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
 
     def check_image(self):
-        if self.last_image is not None and time.monotonic() - self.last_image > 1.5:
-            self.cam.setText('카메라 영상 대기')
-            self.last_image = None
+        now = time.monotonic()
+        for key, label in self.camera_labels.items():
+            if key in self.last_image and now - self.last_image[key] > 1.5:
+                label.setText('영상 연결 대기')
+                del self.last_image[key]
+
+    def show_hand(self, state):
+        self.hand_state = state
+        labels = {'OFF': '손 감지 꺼짐', 'WAITING': '새 손 인식 결과 대기 · 정지',
+                  'HAND': '책상 안에 손 감지 · 정지', 'CLEARING': '손이 없는 상태 확인 중',
+                  'CLEAR': '책상 안에 손 없음', 'OFF_HELD': '정지 유지 · 감지를 켜서 재확인'}
+        self.hand_switch.setChecked(state not in ('OFF', 'OFF_HELD'))
+        self.hand_switch.setEnabled(not self.hand_pending)
+        self.hand_label.setText(labels.get(state, state))
+
+    def toggle_hand(self, enabled):
+        name = '/safety/set_hand_detection'
+        if name not in self.clients:
+            self.clients[name] = self.node.create_client(SetBool, name)
+        client = self.clients[name]
+        if not client.service_is_ready():
+            self.hand_reply('손 감지 서비스 연결 대기')
+            return
+        self.hand_pending = True
+        self.hand_switch.setEnabled(False)
+
+        def received(future):
+            try:
+                res = future.result()
+                self.hand_reply_sig.emit('' if res.success else res.message)
+            except Exception as exc:
+                self.hand_reply_sig.emit(str(exc))
+        client.call_async(SetBool.Request(data=enabled)).add_done_callback(received)
+
+    def hand_reply(self, error):
+        self.hand_pending = False
+        if error:
+            self.add_log(f'[오류] {error}')
+        if self.hand_state is not None:
+            self.show_hand(self.hand_state)
 
     def request(self, srv, name, req):
         if name not in self.clients:
@@ -278,7 +352,7 @@ class Window(QMainWindow):
             self.safety_chip.setText('안전 신호 없음')
             self.safety_chip.setStyleSheet('background: #9ca3af;')
             return
-        self.safety_chip.setText('정지 · 고객 감지 또는 키오스크 신호 없음' if hold else '안전 · 작업 가능')
+        self.safety_chip.setText('작업 일시정지' if hold else '작업 가능')
         self.safety_chip.setStyleSheet(f'background: {"#f59e0b" if hold else "#16a34a"};')
         if hold != self.last_hold and self.last_hold is not None:
             self.add_log('안전: 로봇 일시정지' if hold else '안전: 다시 작업 가능')
@@ -326,18 +400,27 @@ def main():
     app = QApplication(sys.argv)
     win = Window(node)
     bridge = CvBridge()
+    config = Path(get_package_share_directory('store_robot')) / 'config/store.yaml'
+    with config.open(encoding='utf-8') as f:
+        top_view = yaml.safe_load(f)['cameras']['top_view']
 
-    def on_image(msg):
+    def on_image(key, msg):
         img = bridge.imgmsg_to_cv2(msg, 'rgb8')
-        win.image_sig.emit(QImage(img.data, img.shape[1], img.shape[0], img.strides[0],
-                                  QImage.Format.Format_RGB888).copy())
+        frame = QImage(img.data, img.shape[1], img.shape[0], img.strides[0], QImage.Format.Format_RGB888).copy()
+        if key == 'top' and not draw_table_roi(frame, top_view):
+            node.get_logger().warning('Top View 종횡비가 책상 ROI 기준 영상과 다릅니다.', throttle_duration_sec=5.)
+        win.image_sig.emit(key, frame)
     node.create_subscription(StoreState, '/store/state', win.state_sig.emit, 10)
     node.create_subscription(Int32MultiArray, '/planner/expected_stock', lambda m: win.expected_sig.emit(list(m.data)),
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     node.create_subscription(String, '/planner/log', lambda m: win.log_sig.emit(m.data), 50)
     node.create_subscription(String, '/planner/status', lambda m: win.status_sig.emit(m.data), 10)
     node.create_subscription(Bool, '/safety/hold', lambda m: win.hold_sig.emit(m.data), 10)
-    node.create_subscription(Image, '/vision/debug_image', on_image, 2)
+    node.create_subscription(String, '/safety/hand_status', lambda m: win.hand_sig.emit(m.data),
+                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    node.create_subscription(Image, '/vision/debug_image', lambda msg: on_image('wrist', msg), 2)
+    node.create_subscription(Image, '/camera/top_view/color/image_raw', lambda msg: on_image('top', msg),
+                             qos_profile_sensor_data)
     ex = MultiThreadedExecutor()
     ex.add_node(node)
     threading.Thread(target=ex.spin, daemon=True).start()
