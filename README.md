@@ -130,6 +130,8 @@ curl.exe -L --create-dirs -o models\pose_landmarker_lite.task https://storage.go
 .venv\Scripts\python kiosk.py --host <사장용 PC IP> --fullscreen
 ```
 
+키오스크가 서버로 보내는 것은 결제뿐이다. 오른쪽 위 "고객 인식" 버튼(또는 `--people`)으로 사람 인식을 켜면 화면에만 표시하고 로봇에는 알리지 않는다.
+
 사장용 PC 방화벽에서 TCP 21000을 열어 둔다 (`sudo ufw allow 21000/tcp`, ufw를 쓸 때).
 
 ## 마커

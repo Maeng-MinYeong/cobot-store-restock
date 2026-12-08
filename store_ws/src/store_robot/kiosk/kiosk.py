@@ -21,12 +21,17 @@ from kiosk_logic import CASES_PER_PRODUCT, add_scanned, total
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HINT = '상품 케이스 뒷면의 마커를 사각형 안에 보여 주세요'
+FAIL_TEXT = {                           # 서버 응답 -> 손님에게 보일 문구
+    'OUT_OF_STOCK': '판매대에서 확인되지 않은 상품입니다',
+    'UNKNOWN_PRODUCT': '등록되지 않은 상품입니다',
+    'BAD_REQUEST': '결제 요청을 처리하지 못했습니다',
+}
 
 STYLE = """
 QMainWindow, #root { background: #f3f5f9; }
 QLabel { color: #1f2937; }
 #title { font-size: 26px; font-weight: 800; }
-#chip { border-radius: 14px; padding: 6px 14px; font-size: 15px; font-weight: 600; color: white; }
+#chip, QPushButton#chip { border-radius: 14px; padding: 6px 14px; font-size: 15px; font-weight: 600; color: white; }
 #card { background: white; border-radius: 18px; }
 #camera { background: #111827; border-radius: 14px; }
 #hint { font-size: 17px; color: #4b5563; }
@@ -55,9 +60,10 @@ class CameraWorker(QThread):
     person = pyqtSignal(bool)
     ended = pyqtSignal()
 
-    def __init__(self, source, pose_model):
+    def __init__(self, source, pose_model, detect_people=False):
         super().__init__()
         self.source, self.pose_model, self.running = source, pose_model, True
+        self.detect_people = detect_people
 
     def run(self):
         cap = cv2.VideoCapture(self.source)
@@ -70,6 +76,7 @@ class CameraWorker(QThread):
             if not ok:
                 break
             now = n / fps if is_file else time.monotonic()
+            scanner.detect_people = self.detect_people
             img, new, person = scanner.process(img, now)
             n += 1
             rgb = cv2.cvtColor(img if is_file else cv2.flip(img, 1), cv2.COLOR_BGR2RGB)
@@ -116,6 +123,7 @@ class Kiosk(QMainWindow):
         self.scanned = set()
         self.order = None
         self.video_done = False
+        self.person = False
         self.link = Link(args.host)
         self.shot_no = 0
         self.setWindowTitle('무인 계산대')
@@ -128,7 +136,7 @@ class Kiosk(QMainWindow):
         self.pay_done.connect(self.show_result)
         self.status_timer = QTimer(self, timeout=self.update_status, interval=500)
         self.status_timer.start()
-        self.worker = CameraWorker(args.video or args.camera, args.pose_model)
+        self.worker = CameraWorker(args.video or args.camera, args.pose_model, args.people)
         self.worker.frame.connect(self.show_frame)
         self.worker.added.connect(self.add_items)
         self.worker.person.connect(self.set_person)
@@ -144,7 +152,8 @@ class Kiosk(QMainWindow):
         top = QHBoxLayout()
         top.addWidget(QLabel('무인 계산대', objectName='title'))
         top.addStretch()
-        self.person_chip = QLabel(objectName='chip')
+        self.person_chip = QPushButton(objectName='chip')   # 고객 인식 켜기/끄기 (시연용, 로봇에는 알리지 않음)
+        self.person_chip.clicked.connect(self.toggle_people)
         self.conn_chip = QLabel(objectName='chip')
         top.addWidget(self.person_chip)
         top.addWidget(self.conn_chip)
@@ -218,17 +227,27 @@ class Kiosk(QMainWindow):
             self.camera.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
 
     def set_person(self, person):
-        if person != self.link.person:
-            print(f'사람 {"있음" if person else "없음"}', flush=True)
-        self.link.person = person
+        if person != self.person:
+            print(f'고객 {"감지됨" if person else "없음"}', flush=True)
+        self.person = person
+
+    def toggle_people(self):
+        self.worker.detect_people = not self.worker.detect_people
+        print(f'고객 인식 {"켜짐" if self.worker.detect_people else "꺼짐"}', flush=True)
+        self.update_status()
 
     def update_status(self):
         ok = self.link.connected
         self.conn_chip.setText('● 서버 연결됨' if ok else '● 서버 연결 안 됨')
         self.conn_chip.setStyleSheet(f'background: {"#16a34a" if ok else "#dc2626"};')
-        p = self.link.person
-        self.person_chip.setText('고객 감지됨 · 로봇 대기' if p else '고객 없음')
-        self.person_chip.setStyleSheet(f'background: {"#f59e0b" if p else "#9ca3af"};')
+        if not self.worker.detect_people:
+            text, color = '고객 인식 꺼짐', '#9ca3af'
+        elif self.person:
+            text, color = '고객 인식 켜짐 · 고객 감지됨', '#f59e0b'
+        else:
+            text, color = '고객 인식 켜짐 · 고객 없음', '#0ea5e9'
+        self.person_chip.setText(text)
+        self.person_chip.setStyleSheet(f'background: {color};')
 
     def add_items(self, ids):
         if self.stack.currentIndex() != 0:
@@ -301,8 +320,7 @@ class Kiosk(QMainWindow):
             self.r_icon.setText('!')
             self.r_icon.setStyleSheet('color: #dc2626;')
             self.r_title.setText('결제하지 못했습니다')
-            why = error or ', '.join(f'{self.names[p]}: {"재고 없음" if r == "OUT_OF_STOCK" else r}'
-                                     for p, r in fails.items())
+            why = error or '\n'.join(f'{self.names[p]}: {FAIL_TEXT.get(r, r)}' for p, r in fails.items())
             self.r_body.setText(f'{why}\n직원에게 문의하거나 다시 시도해 주세요.')
         self.r_retry.setVisible(not ok)
         self.r_retry.setEnabled(True)
@@ -338,6 +356,7 @@ def main():
     ap.add_argument('--camera', type=int, default=0)
     ap.add_argument('--video')
     ap.add_argument('--fullscreen', action='store_true')
+    ap.add_argument('--people', action='store_true', help='고객 인식을 켠 채로 시작 (화면 버튼으로도 켜고 끔)')
     ap.add_argument('--pay-on-end', action='store_true')
     ap.add_argument('--shots')
     ap.add_argument('--store-yaml', default=os.path.join(HERE, '..', 'config', 'store.yaml'))
