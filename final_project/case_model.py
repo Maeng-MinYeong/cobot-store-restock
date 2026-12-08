@@ -15,7 +15,7 @@ GUSSET_H = 185   # 옆판 높이 (뒤판 쪽)
 GUSSET_D = 80    # 옆판 바닥 길이 (뒤판에서 앞으로)
 SLOTS = [(50, 75), (125, 150)]   # 벨크로 구멍 높이 범위
 SLOT_GAP = 6             # 벨크로 구멍 폭
-GRIP = 40                # 손잡이 한 변
+GRIP = 34                # 손잡이 한 변 (그리퍼 최대 벌림에 여유. 마커 종이는 여백 2 mm로 잘라 붙임)
 MARKER = 30              # 마커 한 변
 GRIP_D = 30              # 손잡이가 뒤로 나온 길이
 GRIP_ZC = 100            # 손잡이 중심 높이
@@ -68,7 +68,7 @@ def build():
     assert D - T - GUSSET_D >= 0, "옆판이 바닥판보다 길다"
     gz0, gz1 = GRIP_ZC - GRIP / 2, GRIP_ZC + GRIP / 2
     assert gz1 <= H, "손잡이가 뒤판 위로 나감"
-    assert GRIP - MARKER >= 8, "마커 둘레 흰 여백이 4mm 미만: MARKER 를 줄이거나 GRIP 을 키우기"
+    assert GRIP - MARKER >= 4, "마커 둘레 흰 여백이 2mm 미만: MARKER 를 줄이거나 GRIP 을 키우기"
     for z0, z1 in SLOTS:
         assert gz0 >= z1 + 5 or gz1 <= z0 - 5, "손잡이가 벨크로 구멍 높이와 겹침: GRIP_ZC 나 GRIP 조정"
     return {

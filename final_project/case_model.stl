@@ -953,86 +953,86 @@ facet normal -0.0000 -0.9146 0.4043
 endfacet
 facet normal 0.0000 0.0000 -1.0000
  outer loop
- vertex 45.000 100.000 80.000
- vertex 45.000 130.000 80.000
- vertex 85.000 130.000 80.000
+ vertex 48.000 100.000 83.000
+ vertex 48.000 130.000 83.000
+ vertex 82.000 130.000 83.000
  endloop
 endfacet
 facet normal 0.0000 0.0000 -1.0000
  outer loop
- vertex 45.000 100.000 80.000
- vertex 85.000 130.000 80.000
- vertex 85.000 100.000 80.000
+ vertex 48.000 100.000 83.000
+ vertex 82.000 130.000 83.000
+ vertex 82.000 100.000 83.000
  endloop
 endfacet
 facet normal 0.0000 0.0000 1.0000
  outer loop
- vertex 45.000 100.000 120.000
- vertex 85.000 100.000 120.000
- vertex 85.000 130.000 120.000
+ vertex 48.000 100.000 117.000
+ vertex 82.000 100.000 117.000
+ vertex 82.000 130.000 117.000
  endloop
 endfacet
 facet normal 0.0000 0.0000 1.0000
  outer loop
- vertex 45.000 100.000 120.000
- vertex 85.000 130.000 120.000
- vertex 45.000 130.000 120.000
+ vertex 48.000 100.000 117.000
+ vertex 82.000 130.000 117.000
+ vertex 48.000 130.000 117.000
  endloop
 endfacet
 facet normal 0.0000 -1.0000 0.0000
  outer loop
- vertex 45.000 100.000 80.000
- vertex 85.000 100.000 80.000
- vertex 85.000 100.000 120.000
+ vertex 48.000 100.000 83.000
+ vertex 82.000 100.000 83.000
+ vertex 82.000 100.000 117.000
  endloop
 endfacet
 facet normal 0.0000 -1.0000 0.0000
  outer loop
- vertex 45.000 100.000 80.000
- vertex 85.000 100.000 120.000
- vertex 45.000 100.000 120.000
+ vertex 48.000 100.000 83.000
+ vertex 82.000 100.000 117.000
+ vertex 48.000 100.000 117.000
  endloop
 endfacet
 facet normal 0.0000 1.0000 0.0000
  outer loop
- vertex 45.000 130.000 80.000
- vertex 45.000 130.000 120.000
- vertex 85.000 130.000 120.000
+ vertex 48.000 130.000 83.000
+ vertex 48.000 130.000 117.000
+ vertex 82.000 130.000 117.000
  endloop
 endfacet
 facet normal 0.0000 1.0000 0.0000
  outer loop
- vertex 45.000 130.000 80.000
- vertex 85.000 130.000 120.000
- vertex 85.000 130.000 80.000
+ vertex 48.000 130.000 83.000
+ vertex 82.000 130.000 117.000
+ vertex 82.000 130.000 83.000
  endloop
 endfacet
 facet normal -1.0000 0.0000 0.0000
  outer loop
- vertex 45.000 100.000 80.000
- vertex 45.000 100.000 120.000
- vertex 45.000 130.000 120.000
+ vertex 48.000 100.000 83.000
+ vertex 48.000 100.000 117.000
+ vertex 48.000 130.000 117.000
  endloop
 endfacet
 facet normal -1.0000 0.0000 0.0000
  outer loop
- vertex 45.000 100.000 80.000
- vertex 45.000 130.000 120.000
- vertex 45.000 130.000 80.000
+ vertex 48.000 100.000 83.000
+ vertex 48.000 130.000 117.000
+ vertex 48.000 130.000 83.000
  endloop
 endfacet
 facet normal 1.0000 0.0000 0.0000
  outer loop
- vertex 85.000 100.000 80.000
- vertex 85.000 130.000 80.000
- vertex 85.000 130.000 120.000
+ vertex 82.000 100.000 83.000
+ vertex 82.000 130.000 83.000
+ vertex 82.000 130.000 117.000
  endloop
 endfacet
 facet normal 1.0000 0.0000 0.0000
  outer loop
- vertex 85.000 100.000 80.000
- vertex 85.000 130.000 120.000
- vertex 85.000 100.000 120.000
+ vertex 82.000 100.000 83.000
+ vertex 82.000 130.000 117.000
+ vertex 82.000 100.000 117.000
  endloop
 endfacet
 endsolid case
